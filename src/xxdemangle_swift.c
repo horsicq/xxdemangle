@@ -1,3 +1,5 @@
+/* Copyright (c) 2026 hors<horsicq@gmail.com> */
+
 /* Modern Swift ABI names. Operators are decoded with a bounded value stack. */
 #include "xxdemangle_internal.h"
 #include <inttypes.h>

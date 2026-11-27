@@ -1,3 +1,5 @@
+/* Copyright (c) 2026 hors<horsicq@gmail.com> */
+
 /* D ABI names, types, template arguments and relative backreferences. */
 #include "xxdemangle_internal.h"
 #include <inttypes.h>

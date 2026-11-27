@@ -1,3 +1,5 @@
+/* Copyright (c) 2026 hors<horsicq@gmail.com> */
+
 #include "xxdemangle_internal.h"
 
 static const char *const mode_names[] = {

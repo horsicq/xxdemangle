@@ -1,3 +1,5 @@
+/* Copyright (c) 2026 hors<horsicq@gmail.com> */
+
 /* Java VM method descriptors, as emitted by JNI-facing symbol tables. */
 #include "xxdemangle_internal.h"
 

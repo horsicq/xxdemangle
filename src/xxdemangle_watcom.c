@@ -1,3 +1,5 @@
+/* Copyright (c) 2026 hors<horsicq@gmail.com> */
+
 /* Open Watcom grammar from XDemangle (MIT, hors, 2021-2026). */
 #include "xxdemangle_internal.h"
 

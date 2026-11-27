@@ -1,3 +1,5 @@
+/* Copyright (c) 2026 hors<horsicq@gmail.com> */
+
 #ifndef XXDEMANGLE_XXDEMANGLE_H
 #define XXDEMANGLE_XXDEMANGLE_H
 

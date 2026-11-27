@@ -1,3 +1,5 @@
+/* Copyright (c) 2026 hors<horsicq@gmail.com> */
+
 #include "xxdemangle/xxdemangle.h"
 #include <stdio.h>
 #include <stdlib.h>

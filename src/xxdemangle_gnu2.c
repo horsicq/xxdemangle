@@ -1,3 +1,5 @@
+/* Copyright (c) 2026 hors<horsicq@gmail.com> */
+
 #include "xxdemangle_internal.h"
 
 /* GNU 2 / ARM / Tru64 grammar. Kept independent of libiberty and any global

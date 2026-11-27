@@ -1,3 +1,5 @@
+/* Copyright (c) 2026 hors<horsicq@gmail.com> */
+
 /* MIT licensed. See LICENSE. Language encodings follow the families exposed
  * by XDemangle; this file does not depend on Qt or compiler demangler APIs. */
 #include "xxdemangle_internal.h"

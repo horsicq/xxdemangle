@@ -1,3 +1,5 @@
+/* Copyright (c) 2026 hors<horsicq@gmail.com> */
+
 /* Borland 32-bit grammar inspired by XDemangle (MIT, hors, 2021-2026).
  * Return types are not encoded for ordinary Borland functions. */
 #include "xxdemangle_internal.h"

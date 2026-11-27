@@ -1,3 +1,5 @@
+/* Copyright (c) 2026 hors<horsicq@gmail.com> */
+
 /* Objective-C runtime, Apple method, and GNU method spellings. */
 #include "xxdemangle_internal.h"
 

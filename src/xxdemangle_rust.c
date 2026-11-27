@@ -1,3 +1,5 @@
+/* Copyright (c) 2026 hors<horsicq@gmail.com> */
+
 /* Rust legacy and v0 mangling, implemented without a compiler runtime. */
 #include "xxdemangle_internal.h"
 #include <inttypes.h>

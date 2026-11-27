@@ -1,3 +1,5 @@
+/* Copyright (c) 2026 hors<horsicq@gmail.com> */
+
 /* Free Pascal symbol grammar used by FPC 2.x and 3.x. */
 #include "xxdemangle_internal.h"
 

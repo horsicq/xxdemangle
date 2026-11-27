@@ -1,3 +1,5 @@
+/* Copyright (c) 2026 hors<horsicq@gmail.com> */
+
 /* MIT licensed. See LICENSE. An independent C implementation of the
  * Itanium families exposed by XDemangle; no platform demangler is required. */
 #include "xxdemangle_internal.h"

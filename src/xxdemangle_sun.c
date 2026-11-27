@@ -1,3 +1,5 @@
+/* Copyright (c) 2026 hors<horsicq@gmail.com> */
+
 #include "xxdemangle_internal.h"
 
 /* Match XDemangle's conservative SunPro subset: qualified free functions,

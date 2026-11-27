@@ -1,3 +1,5 @@
+/* Copyright (c) 2026 hors<horsicq@gmail.com> */
+
 /* Microsoft grammar adapted from XDemangle (MIT, hors, 2021-2026).
  * Unsupported intrinsic encodings deliberately fail as a whole. */
 #include "xxdemangle_internal.h"
