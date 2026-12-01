@@ -58,7 +58,7 @@ typedef struct it_name {
 } it_name;
 
 static it_type *it_parse_type(it_context *c);
-static int it_parse_name(it_context *c, it_name *name);
+static int it_parse_name(it_context *c, it_name *name, int bind_templates);
 static const char *it_encoding(it_context *c);
 static const char *it_render(it_context *c, it_type *type, const char *decl);
 static const char *it_render_impl(it_context *c, it_type *type, const char *decl, it_type *argument_pack, it_type *replacement);
@@ -282,10 +282,10 @@ static it_type *it_substitution(it_context *c)
     return c->subs[index];
 }
 
-static const char *it_template_args(it_context *c)
+static const char *it_template_args(it_context *c, int bind_templates)
 {
     it_type *arguments[IT_MAX_ITEMS];
-    size_t count = 0, printed = 0, i;
+    size_t count = 0, printed = 0;
     xxd_buffer buffer = {0};
     const char *result;
     if (!it_char(c, 'I')) return NULL;
@@ -305,8 +305,11 @@ static const char *it_template_args(it_context *c)
     if (!count || !it_char(c, 'E')) goto fail;
     xxd_char(&buffer, '>');
     result = it_take(c, &buffer);
-    for (i = 0; i < count; ++i) c->templates[i] = arguments[i];
-    c->template_count = count;
+    /* Only the encoded function name introduces bindings for its signature. */
+    if (bind_templates) {
+        memcpy(c->templates, arguments, count * sizeof(*arguments));
+        c->template_count = count;
+    }
     return result;
 fail:
     xxd_dispose(&buffer);
@@ -417,7 +420,7 @@ static int it_discriminator(it_context *c)
     return !long_form || it_char(c, '_');
 }
 
-static int it_parse_name(it_context *c, it_name *name)
+static int it_parse_name(it_context *c, it_name *name, int bind_templates)
 {
     const char *prefix = "", *separator = c->mode == XXDEMANGLE_MODE_JAVA ? "." : "::";
     xxd_buffer qualifiers = {0};
@@ -435,7 +438,7 @@ static int it_parse_name(it_context *c, it_name *name)
         if (!outer || !it_char(c, 'E')) goto fail;
         if (it_char(c, 's')) inner = "string literal";
         else {
-            if (!it_parse_name(c, &local)) goto fail;
+            if (!it_parse_name(c, &local, bind_templates)) goto fail;
             inner = local.text;
             name->templated = local.templated;
             name->no_return = local.no_return;
@@ -471,7 +474,7 @@ static int it_parse_name(it_context *c, it_name *name)
         if (c->p < c->end && *c->p == 'I') {
             const char *args;
             if (!sub && !it_add_name_sub(c, whole)) goto fail;
-            args = it_template_args(c);
+            args = it_template_args(c, bind_templates);
             if (!args) goto fail;
             whole = it_join(c, whole, args, "");
             templated = 1;
@@ -507,18 +510,24 @@ fail:
     return 0;
 }
 
+static int it_end_of_parameters(const it_context *c, char terminator)
+{
+    if (c->p == c->end || *c->p == terminator || *c->p == '@') return 1;
+    return terminator == 'E' && c->end - c->p >= 2 && (*c->p == 'R' || *c->p == 'O') && c->p[1] == 'E';
+}
+
 static const char *it_parameters(it_context *c, char terminator)
 {
     xxd_buffer buffer = {0};
     size_t count = 0, parsed = 0;
-    while (c->p < c->end && *c->p != terminator && *c->p != '@' && !(terminator == 'E' && (*c->p == 'R' || *c->p == 'O') && c->p + 1 < c->end && c->p[1] == 'E')) {
+    while (!it_end_of_parameters(c, terminator)) {
         const char *text;
         it_type *type = it_parse_type(c);
         if (!type || !(text = it_render(c, type, ""))) goto fail;
         ++parsed;
         if (!*text && type->kind == IT_ARGUMENT_PACK) continue;
         if (strcmp(text, "void") == 0) {
-            if (count || (c->p < c->end && *c->p != terminator && *c->p != '@')) goto fail;
+            if (count || !it_end_of_parameters(c, terminator)) goto fail;
             ++count;
             break;
         }
@@ -598,7 +607,7 @@ static it_type *it_parse_type(it_context *c)
             --c->p;
             if (it_has(c, "St")) {
                 it_name name;
-                if (!it_parse_name(c, &name)) goto fail;
+                if (!it_parse_name(c, &name, 0)) goto fail;
                 node = it_node(c, IT_TEXT, name.text, NULL);
             } else {
                 node = it_substitution(c);
@@ -606,7 +615,7 @@ static it_type *it_parse_type(it_context *c)
                 if (!node) goto fail;
                 if (c->p < c->end && *c->p == 'I') {
                     const char *base = it_render(c, node, "");
-                    const char *args = it_template_args(c);
+                    const char *args = it_template_args(c, 0);
                     if (!base || !args) goto fail;
                     node = it_node(c, IT_TEXT, it_join(c, base, args, ""), NULL);
                     add = 1;
@@ -710,14 +719,14 @@ static it_type *it_parse_type(it_context *c)
             if (c->p < c->end && (*c->p == 't' || *c->p == 'l')) {
                 it_name name;
                 --c->p;
-                if (!it_parse_name(c, &name)) goto fail;
+                if (!it_parse_name(c, &name, 0)) goto fail;
                 node = it_node(c, IT_TEXT, name.text, NULL);
                 break;
             }
             qual = it_source(c);
             if (!qual) goto fail;
             if (c->p < c->end && *c->p == 'I') {
-                const char *args = it_template_args(c);
+                const char *args = it_template_args(c, 0);
                 if (!args) goto fail;
                 qual = it_join(c, qual, args, "");
             }
@@ -729,7 +738,7 @@ static it_type *it_parse_type(it_context *c)
         default: {
             it_name name;
             --c->p;
-            if (!it_parse_name(c, &name)) goto fail;
+            if (!it_parse_name(c, &name, 0)) goto fail;
             node = it_node(c, IT_TEXT, name.text, NULL);
             if (name.substituted) add = 0;
             break;
@@ -907,7 +916,7 @@ static const char *it_encoding(it_context *c)
         it_name name;
         prefix = it_has(c, "GV") ? "guard variable for " : it_has(c, "TW") ? "TLS wrapper function for " : "TLS init function for ";
         c->p += 2;
-        if (it_parse_name(c, &name)) result = it_join(c, prefix, name.text, "");
+        if (it_parse_name(c, &name, 0)) result = it_join(c, prefix, name.text, "");
     } else if (it_has(c, "GTt") || it_has(c, "GTn")) {
         prefix = c->p[2] == 't' ? "transaction clone for " : "non-transaction clone for ";
         c->p += 3;
@@ -916,7 +925,7 @@ static const char *it_encoding(it_context *c)
     } else {
         it_name name;
         const char *return_type = NULL, *parameters;
-        if (!it_parse_name(c, &name)) goto done;
+        if (!it_parse_name(c, &name, 1)) goto done;
         result = name.text;
         if (c->p == c->end || *c->p == 'E' || *c->p == '@') goto done;
         if (name.templated && !name.no_return) {

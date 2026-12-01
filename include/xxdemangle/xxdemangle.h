@@ -5,6 +5,9 @@
 
 #include <stddef.h>
 
+/* Maximum symbol length in bytes, excluding the terminating NUL. */
+#define XXDEMANGLE_MAX_INPUT 65536u
+
 #if defined(_WIN32) && !defined(XXDEMANGLE_STATIC)
 #if defined(XXDEMANGLE_BUILDING_LIBRARY)
 #define XXDEMANGLE_API __declspec(dllexport)

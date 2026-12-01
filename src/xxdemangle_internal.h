@@ -9,7 +9,6 @@
 #include <stdint.h>
 #include <stdio.h>
 
-#define XXD_MAX_INPUT 65536u
 #define XXD_MAX_OUTPUT 1048576u
 #define XXD_MAX_DEPTH 128u
 
@@ -35,6 +34,7 @@ char *xxd_strndup(const char *text, size_t length);
 char *xxd_strdup(const char *text);
 int xxd_append_n(xxd_buffer *buffer, const char *text, size_t length);
 int xxd_append(xxd_buffer *buffer, const char *text);
+int xxd_append_utf8(xxd_buffer *buffer, uint32_t codepoint);
 int xxd_char(xxd_buffer *buffer, char ch);
 char *xxd_take(xxd_buffer *buffer);
 void xxd_dispose(xxd_buffer *buffer);
@@ -43,6 +43,8 @@ int xxd_digit(char ch);
 int xxd_alpha(char ch);
 /* Read a decimal length without overflow; reject zero and out-of-bounds lengths. */
 int xxd_length(const char **cursor, const char *end, size_t *value);
+
+int xxd_rust_legacy_hash(const char *name, size_t length);
 
 /* Return a malloc-owned string only on a completely understood encoding.
  * NULL means unrecognized, malformed, unsupported, or allocation failure.

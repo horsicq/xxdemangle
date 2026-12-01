@@ -311,7 +311,7 @@ static int dlang_type(dlang_parser *d, xxd_buffer *b)
             else if (dlang_eat(d, 'k')) ok = xxd_append(b, "ucent");
             break;
         case 'B':
-            if (!dlang_number(d, &n) || n > XXD_MAX_INPUT || !xxd_append(b, "Tuple!(")) break;
+            if (!dlang_number(d, &n) || n > XXDEMANGLE_MAX_INPUT || !xxd_append(b, "Tuple!(")) break;
             for (i = 0; i < n; ++i)
                 if ((i && !xxd_append(b, ", ")) || !dlang_type(d, b)) goto done;
             ok = xxd_char(b, ')');
@@ -335,6 +335,31 @@ done:
 static int dlang_hex(char c)
 {
     return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+}
+
+static int dlang_string_value(dlang_parser *d, xxd_buffer *b, char kind)
+{
+    size_t i, n;
+    if (!dlang_number(d, &n) || !dlang_eat(d, '_') || n > (size_t)(d->end - d->p) / 2 || !xxd_char(b, '"')) return 0;
+    for (i = 0; i < n; ++i) {
+        int hi = dlang_hex(d->p[0]), lo = dlang_hex(d->p[1]), ch;
+        char text[16];
+        int ok;
+        if (hi < 0 || lo < 0) return 0;
+        ch = hi * 16 + lo;
+        d->p += 2;
+        if (ch == '\n') ok = xxd_append(b, "\\n");
+        else if (ch == '\r') ok = xxd_append(b, "\\r");
+        else if (ch == '\t') ok = xxd_append(b, "\\t");
+        else if (ch == '"' || ch == '\\') ok = xxd_char(b, '\\') && xxd_char(b, (char)ch);
+        else if (ch >= 32 && ch <= 126) ok = xxd_char(b, (char)ch);
+        else {
+            snprintf(text, sizeof(text), "\\x%02x", (unsigned)ch);
+            ok = xxd_append(b, text);
+        }
+        if (!ok) return 0;
+    }
+    return xxd_char(b, '"') && (kind == 'a' || xxd_char(b, kind));
 }
 
 static int dlang_value(dlang_parser *d, xxd_buffer *b, char type)
@@ -377,29 +402,11 @@ static int dlang_value(dlang_parser *d, xxd_buffer *b, char type)
         goto done;
     }
     if (c == 'a' || c == 'w' || c == 'd') {
-        if (!dlang_number(d, &n) || !dlang_eat(d, '_') || n > (size_t)(d->end - d->p) / 2 || !xxd_char(b, '"')) goto done;
-        for (i = 0; i < n; ++i) {
-            int hi = dlang_hex(d->p[0]), lo = dlang_hex(d->p[1]), ch;
-            char text[16];
-            if (hi < 0 || lo < 0) goto done;
-            ch = hi * 16 + lo;
-            d->p += 2;
-            if (ch == '\n') ok = xxd_append(b, "\\n");
-            else if (ch == '\r') ok = xxd_append(b, "\\r");
-            else if (ch == '\t') ok = xxd_append(b, "\\t");
-            else if (ch == '"' || ch == '\\') ok = xxd_char(b, '\\') && xxd_char(b, (char)ch);
-            else if (ch >= 32 && ch <= 126) ok = xxd_char(b, (char)ch);
-            else {
-                snprintf(text, sizeof(text), "\\x%02x", (unsigned)ch);
-                ok = xxd_append(b, text);
-            }
-            if (!ok) goto done;
-        }
-        ok = xxd_char(b, '"') && (c == 'a' || xxd_char(b, c));
+        ok = dlang_string_value(d, b, c);
         goto done;
     }
     if (c == 'A') {
-        if (!dlang_number(d, &n) || n > XXD_MAX_INPUT || !xxd_char(b, '[')) goto done;
+        if (!dlang_number(d, &n) || n > XXDEMANGLE_MAX_INPUT || !xxd_char(b, '[')) goto done;
         for (i = 0; i < n; ++i) {
             if ((i && !xxd_append(b, ", ")) || !dlang_value(d, b, 0)) goto done;
             if (type == 'H' && (!xxd_char(b, ':') || !dlang_value(d, b, 0))) goto done;

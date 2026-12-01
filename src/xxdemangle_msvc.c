@@ -7,6 +7,7 @@
 typedef struct ms_type {
     char *base;
     char *decl;
+    int cv;
 } ms_type;
 typedef struct ms_state {
     const char *p, *end;
@@ -26,6 +27,7 @@ static void ms_free_type(ms_type *t)
     free(t->base);
     free(t->decl);
     t->base = t->decl = NULL;
+    t->cv = 0;
 }
 static void ms_clear(ms_state *s)
 {
@@ -37,10 +39,11 @@ static void ms_clear(ms_state *s)
 }
 static ms_type ms_copy(const ms_type *t)
 {
-    ms_type r = {NULL, NULL};
+    ms_type r = {0};
     if (t->base && t->decl) {
         r.base = xxd_strdup(t->base);
         r.decl = xxd_strdup(t->decl);
+        r.cv = t->cv;
     }
     return r;
 }
@@ -73,12 +76,39 @@ static char *ms_replace(const char *decl, const char *core)
     xxd_append(&b, hole + 1);
     return xxd_take(&b);
 }
-static char *ms_render(const ms_type *t, const char *name)
+static int ms_set_decl(ms_type *t, const char *core)
+{
+    char *d = ms_replace(t->decl, core);
+    free(t->decl);
+    t->decl = d;
+    return d != NULL;
+}
+/* Enclosing pointer encodings can repeat a qualification already present
+ * on their pointee. Emit each qualifier once per declarator level. */
+static int ms_apply_cv(ms_type *t)
+{
+    xxd_buffer b = {0};
+    int qual = t->cv;
+    if (!ms_valid(t)) return 0;
+    if (!qual) return 1;
+    t->cv = 0;
+    /* A qualification on a pointer belongs to that pointer, not its pointee. */
+    if (*t->decl != '#') {
+        const char *q = qual == 1 ? " const #" : qual == 2 ? " volatile #" : " const volatile #";
+        return ms_set_decl(t, q);
+    }
+    xxd_append(&b, t->base);
+    xxd_append(&b, qual == 1 ? " const" : qual == 2 ? " volatile" : " const volatile");
+    free(t->base);
+    t->base = xxd_take(&b);
+    return t->base != NULL;
+}
+static char *ms_render(ms_type *t, const char *name)
 {
     xxd_buffer b = {0};
     char *decl;
     size_t n, i, j;
-    if (!ms_valid(t)) return NULL;
+    if (!ms_apply_cv(t)) return NULL;
     decl = ms_replace(t->decl, name);
     if (!decl) return NULL;
     n = strlen(decl);
@@ -95,29 +125,6 @@ static char *ms_render(const ms_type *t, const char *name)
     }
     free(decl);
     return xxd_take(&b);
-}
-static int ms_set_decl(ms_type *t, const char *core)
-{
-    char *d = ms_replace(t->decl, core);
-    free(t->decl);
-    t->decl = d;
-    return d != NULL;
-}
-static int ms_qualify(ms_type *t, int qual)
-{
-    xxd_buffer b = {0};
-    if (!qual) return ms_valid(t);
-    if (!ms_valid(t)) return 0;
-    /* A qualification on a pointer belongs to that pointer, not its pointee. */
-    if (*t->decl != '#') {
-        const char *q = qual == 1 ? " const #" : qual == 2 ? " volatile #" : " const volatile #";
-        return ms_set_decl(t, q);
-    }
-    xxd_append(&b, t->base);
-    xxd_append(&b, qual == 1 ? " const" : qual == 2 ? " volatile" : " const volatile");
-    free(t->base);
-    t->base = xxd_take(&b);
-    return t->base != NULL;
 }
 static int ms_number(ms_state *s, uint64_t *n, int *negative)
 {
@@ -157,7 +164,8 @@ static int ms_save_name(ms_state *s, const char *name)
     return 1;
 }
 static ms_type ms_parse_type(ms_state *s);
-static char *ms_scoped(ms_state *s, int symbol, int *special, char **class_name);
+static ms_type ms_data_type(ms_state *s);
+static char *ms_scoped(ms_state *s, int *special);
 static const char *ms_operator(ms_state *s, int *special);
 static const char *ms_call(ms_state *s);
 static char *ms_params(ms_state *s);
@@ -230,8 +238,7 @@ static char *ms_component(ms_state *s)
         return i < s->name_count ? xxd_strdup(s->names[i]) : NULL;
     }
     if (ms_prefix(s, "?Q")) {
-        int dummy = 0;
-        char *inner = ms_scoped(s, 0, &dummy, NULL);
+        char *inner = ms_scoped(s, NULL);
         xxd_buffer wrapped = {0};
         if (!inner) return NULL;
         xxd_char(&wrapped, '[');
@@ -275,18 +282,15 @@ static char *ms_component(ms_state *s)
                 arg = xxd_strdup(text);
             } else if (ms_prefix(&local, "$1")) {
                 int symbol_special = 0;
-                char *symbol_name = ms_accept(&local, '?') ? ms_scoped(&local, 1, &symbol_special, NULL) : NULL;
+                char *symbol_name = ms_accept(&local, '?') ? ms_scoped(&local, &symbol_special) : NULL;
                 char *rendered = NULL;
                 xxd_buffer address = {0};
                 if (!symbol_name || local.p == local.end) failed = 1;
                 else {
                     char storage = *local.p++;
                     if (storage >= '0' && storage <= '4') {
-                        ms_type symbol_type = ms_parse_type(&local);
-                        int cv;
-                        ms_extended(&local);
-                        cv = ms_cv(&local);
-                        if (ms_valid(&symbol_type) && cv >= 0 && ms_qualify(&symbol_type, cv)) rendered = ms_render(&symbol_type, symbol_name);
+                        ms_type symbol_type = ms_data_type(&local);
+                        rendered = ms_render(&symbol_type, symbol_name);
                         ms_free_type(&symbol_type);
                     } else if (storage == 'Y' || storage == 'Z') {
                         const char *symbol_call = ms_call(&local);
@@ -418,20 +422,20 @@ static const char *ms_operator(ms_state *s, int *special)
     if (c >= 'A' && c <= 'Z') return ops[c - 'A' + 10];
     return NULL;
 }
-static char *ms_scoped(ms_state *s, int symbol, int *special, char **class_name)
+static char *ms_scoped(ms_state *s, int *special)
 {
     char *parts[XXD_MAX_DEPTH] = {0};
     unsigned count = 0, i;
     unsigned leaf_name_count = s->name_count;
     unsigned leaf_spelled_name_count = s->spelled_name_count;
-    int leaf_function_template = symbol && xxd_starts(s->p, "?$");
+    int leaf_function_template = special && xxd_starts(s->p, "?$");
     xxd_buffer b = {0};
     const char *op = NULL;
     if (s->depth++ >= XXD_MAX_DEPTH) {
         --s->depth;
         return NULL;
     }
-    if (symbol && s->p < s->end && *s->p == '?' && !xxd_starts(s->p, "?$")) {
+    if (special && s->p < s->end && *s->p == '?' && !xxd_starts(s->p, "?$")) {
         op = ms_operator(s, special);
         if (!op) goto fail;
         parts[count++] = xxd_strdup(op);
@@ -455,11 +459,7 @@ static char *ms_scoped(ms_state *s, int symbol, int *special, char **class_name)
         if (!parts[count++]) goto fail;
     }
     if (!ms_accept(s, '@')) goto fail;
-    if (class_name && count >= 2) {
-        *class_name = xxd_strdup(parts[1]);
-        if (!*class_name) goto fail;
-    }
-    if (symbol && (*special == 1 || *special == 2)) {
+    if (special && (*special == 1 || *special == 2)) {
         xxd_buffer ctor = {0};
         const char *template_start;
         if (count < 2) goto fail;
@@ -517,13 +517,24 @@ static void ms_extended(ms_state *s)
 {
     while (s->p < s->end && (*s->p == 'E' || *s->p == 'F' || *s->p == 'I')) ++s->p;
 }
+static ms_type ms_data_type(ms_state *s)
+{
+    ms_type t = ms_parse_type(s);
+    int cv;
+    if (!ms_valid(&t)) return t;
+    ms_extended(s);
+    cv = ms_cv(s);
+    if (cv < 0) ms_free_type(&t);
+    else t.cv |= cv;
+    return t;
+}
 static char *ms_params(ms_state *s)
 {
     xxd_buffer b = {0};
     unsigned count = 0;
     if (ms_accept(s, 'X')) return xxd_strdup("void");
     while (s->p < s->end && *s->p != '@') {
-        ms_type t = {NULL, NULL};
+        ms_type t = {0};
         const char *start = s->p;
         char *arg;
         if (ms_accept(s, 'Z')) {
@@ -566,7 +577,7 @@ fail:
 }
 static ms_type ms_function_type(ms_state *s, int member)
 {
-    ms_type t = {NULL, NULL};
+    ms_type t = {0};
     const char *call;
     char *params = NULL;
     xxd_buffer core = {0};
@@ -591,7 +602,7 @@ static ms_type ms_function_type(ms_state *s, int member)
     xxd_char(&core, ')');
     if (qual) xxd_append(&core, qual == 1 ? " const" : qual == 2 ? " volatile" : " const volatile");
     if (ref) xxd_append(&core, ref == 'G' ? " &" : " &&");
-    if (core.failed || !ms_set_decl(&t, core.data)) goto fail;
+    if (core.failed || !ms_apply_cv(&t) || !ms_set_decl(&t, core.data)) goto fail;
     free(params);
     xxd_dispose(&core);
     return t;
@@ -603,7 +614,7 @@ fail:
 }
 static ms_type ms_parse_type(ms_state *s)
 {
-    ms_type t = {NULL, NULL};
+    ms_type t = {0};
     char c = 0;
     const char *base = NULL;
     int qual = 0;
@@ -628,7 +639,7 @@ static ms_type ms_parse_type(ms_state *s)
         int cv = ms_cv(s);
         if (cv < 0) goto fail;
         t = ms_parse_type(s);
-        if (!ms_qualify(&t, cv)) goto fail;
+        t.cv |= cv;
         goto done;
     } else {
         if (s->p == s->end) goto fail;
@@ -652,17 +663,13 @@ static ms_type ms_parse_type(ms_state *s)
         if (ms_accept(s, '6')) {
             t = ms_function_type(s, 0);
         } else if (ms_accept(s, '8')) {
-            int dummy = 0;
-            owner = ms_scoped(s, 0, &dummy, NULL);
+            owner = ms_scoped(s, NULL);
             if (owner) t = ms_function_type(s, 1);
         } else {
             if (s->p == s->end) goto pointer_fail;
             if (*s->p >= 'Q' && *s->p <= 'T') {
                 cv = *s->p++ - 'Q';
-                {
-                    int dummy = 0;
-                    owner = ms_scoped(s, 0, &dummy, NULL);
-                }
+                owner = ms_scoped(s, NULL);
                 if (!owner) goto pointer_fail;
             } else {
                 cv = ms_cv(s);
@@ -670,9 +677,9 @@ static ms_type ms_parse_type(ms_state *s)
             }
             ms_prefix(s, "__Z");
             t = ms_parse_type(s);
-            if (!ms_qualify(&t, cv)) goto pointer_fail;
+            t.cv |= cv;
         }
-        if (!ms_valid(&t)) goto pointer_fail;
+        if (!ms_apply_cv(&t)) goto pointer_fail;
         {
             const char *hole = strchr(t.decl, '#');
             int paren = hole && (hole[1] == '[' || hole[1] == '(');
@@ -683,10 +690,8 @@ static ms_type ms_parse_type(ms_state *s)
             }
             if (managed) xxd_char(&core, managed);
             else xxd_append(&core, ptr ? "*" : c == 'A' ? "&" : "&&");
-            if (rvalue_volatile) xxd_append(&core, " volatile ");
-            else if (c == 'Q') xxd_append(&core, " const ");
-            else if (c == 'R') xxd_append(&core, " volatile ");
-            else if (c == 'S') xxd_append(&core, " const volatile ");
+            if (rvalue_volatile) qual |= 2;
+            else if (ptr) qual |= c - 'P';
             xxd_char(&core, '#');
             if (paren) xxd_char(&core, ')');
         }
@@ -724,11 +729,10 @@ static ms_type ms_parse_type(ms_state *s)
         goto done;
     }
     if (c == 'T' || c == 'U' || c == 'V' || c == 'W') {
-        int dummy = 0;
         char *name;
         xxd_buffer b = {0};
         if (c == 'W' && !ms_accept(s, '4')) goto fail;
-        name = ms_scoped(s, 0, &dummy, NULL);
+        name = ms_scoped(s, NULL);
         if (!name) goto fail;
         xxd_append(&b, c == 'T' ? "union " : c == 'U' ? "struct " : c == 'V' ? "class " : "enum ");
         xxd_append(&b, name);
@@ -769,7 +773,8 @@ static ms_type ms_parse_type(ms_state *s)
     t.base = xxd_strdup(base);
     t.decl = xxd_strdup("#");
 done:
-    if (!ms_valid(&t) || !ms_qualify(&t, qual)) goto fail;
+    if (!ms_valid(&t)) goto fail;
+    t.cv |= qual;
     --s->depth;
     return t;
 fail:
@@ -781,8 +786,8 @@ fail:
 static char *ms_parse_symbol(ms_state *s, int require_end)
 {
     const char *symbol = s->p;
-    char *name = NULL, *class_name = NULL, *params = NULL, *result = NULL;
-    ms_type type = {NULL, NULL};
+    char *name = NULL, *params = NULL, *result = NULL;
+    ms_type type = {0};
     xxd_buffer out = {0};
     const char *access = "", *call = NULL;
     int special = 0, qual = 0, member = 0, is_static = 0, is_virtual = 0, is_thunk = 0;
@@ -818,8 +823,7 @@ static char *ms_parse_symbol(ms_state *s, int require_end)
         s->p = symbol + 5;
         type = ms_parse_type(s);
         if (!ms_valid(&type)) goto done;
-        if (ms_accept(s, '@')) {
-        }
+        ms_accept(s, '@');
         if (!ms_accept(s, '8') || (require_end && s->p != s->end)) goto done;
         decl = ms_render(&type, "");
         if (!decl) goto done;
@@ -834,16 +838,16 @@ static char *ms_parse_symbol(ms_state *s, int require_end)
         char table = s->p[2];
         char *target = NULL, *secondary_target = NULL;
         s->p += 3;
-        name = ms_scoped(s, 0, &special, NULL);
+        name = ms_scoped(s, NULL);
         if (!name || s->p == s->end || (*s->p != '6' && *s->p != '7')) goto done;
         ++s->p;
         qual = ms_cv(s);
         if (qual < 0) goto done;
         if (!ms_accept(s, '@')) {
-            target = ms_scoped(s, 0, &special, NULL);
+            target = ms_scoped(s, NULL);
             if (!target) goto done;
             if (s->p < s->end && *s->p != '@') {
-                secondary_target = ms_scoped(s, 0, &special, NULL);
+                secondary_target = ms_scoped(s, NULL);
                 if (!secondary_target) {
                     free(target);
                     goto done;
@@ -867,18 +871,15 @@ static char *ms_parse_symbol(ms_state *s, int require_end)
         free(secondary_target);
         goto finish;
     }
-    name = ms_scoped(s, 1, &special, &class_name);
+    name = ms_scoped(s, &special);
     if (!name || s->p == s->end) goto done;
     ms_prefix(s, "$$F");
     if (s->p == s->end) goto done;
     code = *s->p++;
     if (code >= '0' && code <= '4') {
         char *decl;
-        type = ms_parse_type(s);
+        type = ms_data_type(s);
         if (!ms_valid(&type)) goto done;
-        ms_extended(s);
-        qual = ms_cv(s);
-        if (qual < 0 || !ms_qualify(&type, qual)) goto done;
         if (code == '0') access = "private: static ";
         else if (code == '1') access = "protected: static ";
         else if (code == '2') access = "public: static ";
@@ -1017,7 +1018,6 @@ finish:
     if (!require_end || s->p == s->end) result = xxd_take(&out);
 done:
     free(name);
-    free(class_name);
     free(params);
     ms_free_type(&type);
     xxd_dispose(&out);

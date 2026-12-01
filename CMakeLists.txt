@@ -88,6 +88,10 @@ if(XXDEMANGLE_BUILD_TESTS AND IS_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/tests")
         target_link_libraries(xxdemangle_test_${_suite} PRIVATE xxdemangle::xxdemangle)
         add_test(NAME xxdemangle_${_suite} COMMAND xxdemangle_test_${_suite})
     endforeach()
+    if(TARGET xxdemangle_cli)
+        add_test(NAME xxdemangle_cli_io COMMAND "${CMAKE_COMMAND}"
+            "-DCLI=$<TARGET_FILE:xxdemangle_cli>" -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cli.cmake")
+    endif()
 endif()
 
 if(XXDEMANGLE_BUILD_PRIVATE_TESTS AND IS_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/private_tests")

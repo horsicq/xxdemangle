@@ -26,7 +26,9 @@ static int pascal_function(xxd_buffer *out, const char *text, const char *end)
     const char *separator = (const char *)memchr(text, '$', (size_t)(end - text));
     const char *p, *next;
     int first = 1;
-    if (!separator || separator == text || !pascal_lower(out, text, (size_t)(separator - text)) || !xxd_char(out, '(')) return 0;
+    if (!separator) separator = end;
+    if (!pascal_lower(out, text, (size_t)(separator - text)) || !xxd_char(out, '(')) return 0;
+    if (separator == end) return xxd_char(out, ')');
     p = separator + 1;
     while (p < end) {
         next = (const char *)memchr(p, '$', (size_t)(end - p));
@@ -54,16 +56,14 @@ char *xxd_pascal(const char *symbol)
     if (!symbol || !*symbol) return NULL;
     end = symbol + strlen(symbol);
     split = strstr(symbol, "$_$");
-    if (split && split != symbol) {
-        if (!xxd_append(&out, "unit ") || !pascal_lower(&out, symbol, (size_t)(split - symbol)) || !xxd_char(&out, ' ')) goto fail;
-        body = split + 3;
-    } else {
+    if (split && split != symbol) body = split + 3;
+    else {
         split = strstr(symbol, "_$$_");
-        if (!split || split == symbol) goto fail;
-        if (!xxd_append(&out, "unit ") || !pascal_lower(&out, symbol, (size_t)(split - symbol)) || !xxd_char(&out, ' ')) goto fail;
+        if (!split || split == symbol) return NULL;
         body = split + 4;
     }
-    if (body >= end || !pascal_function(&out, body, end) || out.failed) goto fail;
+    if (body >= end || !xxd_append(&out, "unit ") || !pascal_lower(&out, symbol, (size_t)(split - symbol)) || !xxd_char(&out, ' ') ||
+        !pascal_function(&out, body, end)) goto fail;
     return xxd_take(&out);
 fail:
     xxd_dispose(&out);

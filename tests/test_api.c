@@ -27,6 +27,13 @@ int main(void)
     CHECK(needed == sizeof("foo()"));
     CHECK(xxdemangle_demangle(overlap, XXDEMANGLE_MODE_AUTO, overlap, sizeof(overlap), &needed) == XXDEMANGLE_STATUS_OK);
     CHECK(!strcmp(overlap, "foo()"));
+    strcpy(overlap, "plain");
+    CHECK(xxdemangle_demangle(overlap, XXDEMANGLE_MODE_AUTO, overlap + 1, 5, &needed) == XXDEMANGLE_STATUS_BUFFER_TOO_SMALL);
+    CHECK(needed == sizeof("plain") && !strcmp(overlap, "plain"));
+    CHECK(xxdemangle_demangle(overlap, XXDEMANGLE_MODE_AUTO, overlap + 1, 6, &needed) == XXDEMANGLE_STATUS_UNRECOGNIZED);
+    CHECK(!strcmp(overlap + 1, "plain"));
+    CHECK(xxdemangle_demangle(overlap + 1, XXDEMANGLE_MODE_AUTO, overlap, 6, NULL) == XXDEMANGLE_STATUS_UNRECOGNIZED);
+    CHECK(!strcmp(overlap, "plain"));
     CHECK(xxdemangle_demangle("plain", XXDEMANGLE_MODE_AUTO, buffer, sizeof(buffer), NULL) == XXDEMANGLE_STATUS_UNRECOGNIZED);
     CHECK(!strcmp(buffer, "plain"));
     CHECK(xxdemangle_demangle("plain", XXDEMANGLE_MODE_UNKNOWN, NULL, 0, &needed) == XXDEMANGLE_STATUS_UNRECOGNIZED);
@@ -53,6 +60,15 @@ int main(void)
     detection("_Z3fooi@4", XXDEMANGLE_MODE_GCC_WIN);
     detection("CXX$_Z3foov", XXDEMANGLE_MODE_GNU_V3);
     detection("_ZN3foo17h0123456789abcdefE", XXDEMANGLE_MODE_RUST);
+    detection("_ZN17has_long_function4main17h0123456789abcdefE", XXDEMANGLE_MODE_RUST);
+    detection("__ZN3foo17h0123456789abcdefE.llvm.123", XXDEMANGLE_MODE_RUST);
+    detection("_ZN3foo17h0123456789abcdefEv", XXDEMANGLE_MODE_GNU_V3);
+    CHECK(xxdemangle_demangle("_ZN17has_long_function4main17h0123456789abcdefE", XXDEMANGLE_MODE_AUTO,
+                              buffer, sizeof(buffer), NULL) == XXDEMANGLE_STATUS_OK);
+    CHECK(!strcmp(buffer, "has_long_function::main"));
+    CHECK(xxdemangle_demangle("_ZN3foo17h0123456789abcdefEv", XXDEMANGLE_MODE_AUTO,
+                              buffer, sizeof(buffer), NULL) == XXDEMANGLE_STATUS_OK);
+    CHECK(!strcmp(buffer, "foo::h0123456789abcdef()"));
     detection("_RNvC3foo3bar", XXDEMANGLE_MODE_RUST);
     detection("_D4test3fooFZi", XXDEMANGLE_MODE_DLANG);
     detection("_Dmain", XXDEMANGLE_MODE_DLANG);

@@ -88,33 +88,6 @@ static int rust_uint(xxd_buffer *b, uint64_t n)
     return xxd_append(b, text);
 }
 
-static int rust_utf8(xxd_buffer *b, uint32_t cp)
-{
-    char bytes[4];
-    size_t n;
-    if (cp > 0x10ffffu || (cp >= 0xd800u && cp <= 0xdfffu) || cp == 0) return 0;
-    if (cp < 0x80u) {
-        bytes[0] = (char)cp;
-        n = 1;
-    } else if (cp < 0x800u) {
-        bytes[0] = (char)(0xc0u | (cp >> 6));
-        bytes[1] = (char)(0x80u | (cp & 63));
-        n = 2;
-    } else if (cp < 0x10000u) {
-        bytes[0] = (char)(0xe0u | (cp >> 12));
-        bytes[1] = (char)(0x80u | ((cp >> 6) & 63));
-        bytes[2] = (char)(0x80u | (cp & 63));
-        n = 3;
-    } else {
-        bytes[0] = (char)(0xf0u | (cp >> 18));
-        bytes[1] = (char)(0x80u | ((cp >> 12) & 63));
-        bytes[2] = (char)(0x80u | ((cp >> 6) & 63));
-        bytes[3] = (char)(0x80u | (cp & 63));
-        n = 4;
-    }
-    return xxd_append_n(b, bytes, n);
-}
-
 /* Rust's punycode identifier uses '_' instead of the RFC 3492 delimiter. */
 static int rust_punycode(xxd_buffer *b, const char *p, size_t length)
 {
@@ -127,7 +100,7 @@ static int rust_punycode(xxd_buffer *b, const char *p, size_t length)
             ascii = k;
             pos = k + 1;
         }
-    if (pos == length || length > XXD_MAX_INPUT) return 0;
+    if (pos == length || length > XXDEMANGLE_MAX_INPUT) return 0;
     points = (uint32_t *)malloc((length + 1) * sizeof(*points));
     if (!points) return 0;
     for (k = 0; k < ascii; ++k) points[count++] = (unsigned char)p[k];
@@ -167,7 +140,7 @@ static int rust_punycode(xxd_buffer *b, const char *p, size_t length)
         ++index;
     }
     for (k = 0; k < count; ++k)
-        if (!rust_utf8(b, points[k])) goto done;
+        if (!xxd_append_utf8(b, points[k])) goto done;
     ok = 1;
 done:
     free(points);
@@ -547,7 +520,7 @@ static int rust_legacy_name(xxd_buffer *b, const char *p, size_t length)
                     if (h < 0) return 0;
                     cp = cp * 16u + (unsigned)h;
                 }
-                if (cp < 32 || !rust_utf8(b, cp)) return 0;
+                if (cp < 32 || !xxd_append_utf8(b, cp)) return 0;
             } else return 0;
             p = close + 1;
         } else if (end - p >= 2 && p[0] == '.' && p[1] == '.') {
@@ -561,78 +534,78 @@ static int rust_legacy_name(xxd_buffer *b, const char *p, size_t length)
     return 1;
 }
 
+int xxd_rust_legacy_hash(const char *name, size_t length)
+{
+    size_t i;
+    if (length != 17 || name[0] != 'h') return 0;
+    for (i = 1; i < length; ++i)
+        if (rust_hex(name[i]) < 0) return 0;
+    return 1;
+}
+
+static int rust_legacy_path(rust_parser *r, xxd_buffer *out)
+{
+    int escaped = 0, leading_underscore = 0;
+    while (r->p < r->end) {
+        size_t n;
+        const char *name;
+        int last;
+        if (!rust_decimal(r, &n) || !n || n > (size_t)(r->end - r->p)) return 0;
+        name = r->p;
+        r->p += n;
+        last = rust_eat(r, 'E');
+        if (last && out->length && n == 17 && name[0] == 'h') return xxd_rust_legacy_hash(name, n);
+        if (memchr(name, '$', n)) escaped = 1;
+        if (!out->length) leading_underscore = n > 1 && name[0] == '_' && name[1] == '$';
+        else if (!xxd_append(out, "::")) return 0;
+        if (!rust_legacy_name(out, name, n)) return 0;
+        if (last) {
+            if (!escaped) return 0;
+            if (leading_underscore) {
+                xxd_buffer prefixed = {0};
+                xxd_char(&prefixed, '_');
+                xxd_append_n(&prefixed, out->data, out->length);
+                xxd_dispose(out);
+                *out = prefixed;
+            }
+            return !out->failed;
+        }
+    }
+    return 0;
+}
+
+static int rust_suffix(const rust_parser *r, xxd_buffer *out)
+{
+    const char *p;
+    if (r->p == r->end) return 1;
+    if (*r->p != '.' || r->p + 1 == r->end) return 0;
+    for (p = r->p + 1; p < r->end; ++p)
+        if (!xxd_alpha(*p) && !xxd_digit(*p) && *p != '_' && *p != '.' && *p != '$') return 0;
+    return xxd_starts(r->p, ".llvm.") || xxd_append_n(out, r->p, (size_t)(r->end - r->p));
+}
+
 char *xxd_rust(const char *symbol)
 {
     rust_parser r = {0};
-    xxd_buffer out = {0}, skipped = {0};
-    int legacy = 0, legacy_escaped = 0, legacy_leading_underscore = 0, ok = 0;
-    unsigned count = 0;
+    xxd_buffer out = {0};
+    int legacy, ok;
     if (xxd_starts(symbol, "_ZNSt") || xxd_starts(symbol, "__ZNSt")) return xxd_itanium(symbol, XXDEMANGLE_MODE_GNU_V3);
-    if (xxd_starts(symbol, "__R")) r.p = symbol + 3;
+    if (xxd_starts(symbol, "__")) ++symbol;
+    legacy = xxd_starts(symbol, "_ZN");
+    if (legacy) r.p = symbol + 3;
     else if (xxd_starts(symbol, "_R")) r.p = symbol + 2;
     else if (symbol[0] == 'R') r.p = symbol + 1;
-    else if (xxd_starts(symbol, "__ZN")) {
-        r.p = symbol + 4;
-        legacy = 1;
-    } else if (xxd_starts(symbol, "_ZN")) {
-        r.p = symbol + 3;
-        legacy = 1;
-    } else return NULL;
+    else return NULL;
     r.base = r.p;
     r.end = symbol + strlen(symbol);
-    if (legacy) {
-        if (r.p == r.end || r.end[-1] != 'E') goto done;
-        --r.end;
-        while (r.p < r.end) {
-            size_t n, i;
-            const char *name;
-            if (!rust_decimal(&r, &n) || !n || n > (size_t)(r.end - r.p)) goto done;
-            name = r.p;
-            r.p += n;
-            if (r.p == r.end) {
-                if (n == 17 && name[0] == 'h' && count) {
-                    for (i = 1; i < n; ++i)
-                        if (rust_hex(name[i]) < 0) goto done;
-                    ok = 1;
-                    break;
-                }
-            }
-            if (memchr(name, '$', n)) legacy_escaped = 1;
-            if (!count && n > 1 && name[0] == '_' && name[1] == '$') legacy_leading_underscore = 1;
-            if (count && !xxd_append(&out, "::")) goto done;
-            if (!rust_legacy_name(&out, name, n)) goto done;
-            ++count;
-            if (r.p == r.end) {
-                if (!legacy_escaped) goto done;
-                if (legacy_leading_underscore) {
-                    xxd_buffer prefixed = {0};
-                    xxd_char(&prefixed, '_');
-                    xxd_append_n(&prefixed, out.data, out.length);
-                    xxd_dispose(&out);
-                    out = prefixed;
-                }
-                ok = 1;
-                break;
-            }
-        }
-    } else {
+    if (legacy) ok = rust_legacy_path(&r, &out);
+    else {
+        xxd_buffer skipped = {0};
         ok = rust_path(&r, &out, 1);
         if (ok && r.p < r.end && *r.p != '.') ok = rust_path(&r, &skipped, 0);
-        if (ok && r.p < r.end && *r.p == '.') {
-            const char *suffix = r.p, *p;
-            for (p = suffix + 1; p < r.end; ++p)
-                if (!xxd_alpha(*p) && !xxd_digit(*p) && *p != '_' && *p != '.' && *p != '$') break;
-            if (p != r.end || suffix + 1 == r.end) ok = 0;
-            else {
-                if (!xxd_starts(suffix, ".llvm.")) ok = xxd_append_n(&out, suffix, (size_t)(r.end - suffix));
-                r.p = r.end;
-            }
-        }
-        ok = ok && r.p == r.end && out.length != 0;
+        xxd_dispose(&skipped);
     }
-done:
-    xxd_dispose(&skipped);
-    if (!ok) {
+    if (!ok || !rust_suffix(&r, &out) || !out.length) {
         xxd_dispose(&out);
         return NULL;
     }

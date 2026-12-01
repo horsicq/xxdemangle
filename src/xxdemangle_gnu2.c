@@ -14,7 +14,7 @@ typedef struct gnu_parser {
 } gnu_parser;
 
 static char *gnu_type(gnu_parser *parser);
-static char *gnu_name(gnu_parser *parser);
+static char *gnu_name(gnu_parser *parser, size_t *last_component);
 
 static char *gnu_replace_hole(const char *text, const char *declarator)
 {
@@ -31,10 +31,10 @@ static int number(gnu_parser *parser, size_t *value)
 {
     size_t n = 0;
     const char *p = parser->p;
-    if (!xxd_digit(*p)) return 0;
-    while (xxd_digit(*p)) {
+    if (p == parser->end || !xxd_digit(*p)) return 0;
+    while (p < parser->end && xxd_digit(*p)) {
         unsigned digit = (unsigned)(*p++ - '0');
-        if (n > (XXD_MAX_INPUT - digit) / 10) return 0;
+        if (n > (XXDEMANGLE_MAX_INPUT - digit) / 10) return 0;
         n = n * 10 + digit;
     }
     parser->p = p;
@@ -42,12 +42,18 @@ static int number(gnu_parser *parser, size_t *value)
     return 1;
 }
 
+static int gnu_accept(gnu_parser *parser, char code)
+{
+    if (parser->p == parser->end || *parser->p != code) return 0;
+    ++parser->p;
+    return 1;
+}
+
 static int count(gnu_parser *parser, size_t *value)
 {
     const char *start = parser->p;
     if (!number(parser, value)) return 0;
-    if (*parser->p == '_') ++parser->p;
-    else {
+    if (!gnu_accept(parser, '_')) {
         *value = (size_t)(*start - '0');
         parser->p = start + 1;
     }
@@ -85,8 +91,7 @@ static char *gnu_template(gnu_parser *parser)
     xxd_char(&out, '<');
     for (i = 0; i < argc; ++i) {
         if (i) xxd_append(&out, ", ");
-        if (*parser->p == 'Z') {
-            ++parser->p;
+        if (gnu_accept(parser, 'Z')) {
             type = gnu_type(parser);
             if (!type) goto fail;
             xxd_append(&out, type);
@@ -94,7 +99,7 @@ static char *gnu_template(gnu_parser *parser)
             type = NULL;
         } else {
             const char *start;
-            int wrapped = 0;
+            int wrapped;
             type = gnu_type(parser);
             if (!type) goto fail;
             /* Integral template arguments. Floating/expression values fail. */
@@ -103,21 +108,12 @@ static char *gnu_template(gnu_parser *parser)
                 goto fail;
             free(type);
             type = NULL;
-            if (*parser->p == '_') {
-                ++parser->p;
-                wrapped = 1;
-            }
-            if (*parser->p == 'm') {
-                xxd_char(&out, '-');
-                ++parser->p;
-            }
+            wrapped = gnu_accept(parser, '_');
+            if (gnu_accept(parser, 'm')) xxd_char(&out, '-');
             start = parser->p;
             if (!number(parser, &length)) goto fail;
             xxd_append_n(&out, start, (size_t)(parser->p - start));
-            if (wrapped) {
-                if (*parser->p != '_') goto fail;
-                ++parser->p;
-            }
+            if (wrapped && !gnu_accept(parser, '_')) goto fail;
         }
     }
     if (out.length && out.data[out.length - 1] == '>') xxd_char(&out, ' ');
@@ -131,14 +127,14 @@ fail:
     return NULL;
 }
 
-static char *gnu_cfront_identifier(const char *text, size_t length)
+static char *gnu_cfront_identifier(const char *text, size_t length, unsigned depth)
 {
     const char *marker = NULL, *p, *end = text + length;
     size_t encoded_length = 0;
     gnu_parser nested = {0};
     xxd_buffer out = {0};
     char *type = NULL;
-    for (p = text; p + 6 <= end; ++p)
+    for (p = text; (size_t)(end - p) >= 6; ++p)
         if (!memcmp(p, "__pt__", 6)) {
             marker = p;
             break;
@@ -146,15 +142,10 @@ static char *gnu_cfront_identifier(const char *text, size_t length)
     if (!marker) return xxd_strndup(text, length);
     if (marker == text || !xxd_append_n(&out, text, (size_t)(marker - text))) goto fail;
     p = marker + 6;
-    if (p == end || !xxd_digit(*p)) goto fail;
-    while (p < end && xxd_digit(*p)) {
-        unsigned digit = (unsigned)(*p++ - '0');
-        if (encoded_length > (XXD_MAX_INPUT - digit) / 10u) goto fail;
-        encoded_length = encoded_length * 10u + digit;
-    }
-    if (!encoded_length || p == end || *p != '_' || encoded_length > (size_t)(end - p) || p + encoded_length != end) goto fail;
+    if (!xxd_length(&p, end, &encoded_length) || encoded_length != (size_t)(end - p) || *p != '_') goto fail;
     nested.p = p + 1;
-    nested.end = p + encoded_length;
+    nested.end = end;
+    nested.depth = depth;
     type = gnu_type(&nested);
     if (!type || nested.p != nested.end || !xxd_char(&out, '<') || !xxd_append(&out, type) || !xxd_char(&out, '>')) goto fail;
     cleanup(&nested);
@@ -167,7 +158,7 @@ fail:
     return NULL;
 }
 
-static char *gnu_name(gnu_parser *parser)
+static char *gnu_name(gnu_parser *parser, size_t *last_component)
 {
     xxd_buffer out = {0};
     char *part;
@@ -176,33 +167,30 @@ static char *gnu_name(gnu_parser *parser)
         --parser->depth;
         return NULL;
     }
-    if (*parser->p == 'Q') {
-        ++parser->p;
-        if (*parser->p == '_') {
-            ++parser->p;
-            if (!number(parser, &components) || *parser->p != '_') goto fail;
-            ++parser->p;
+    if (gnu_accept(parser, 'Q')) {
+        if (gnu_accept(parser, '_')) {
+            if (!number(parser, &components) || !gnu_accept(parser, '_')) goto fail;
         } else {
-            if (!xxd_digit(*parser->p)) goto fail;
+            if (parser->p == parser->end || !xxd_digit(*parser->p)) goto fail;
             components = (size_t)(*parser->p++ - '0');
-            if (*parser->p == '_') ++parser->p; /* IBM XL Q2_1X1Y form */
+            gnu_accept(parser, '_'); /* IBM XL Q2_1X1Y form */
         }
     }
     if (!components || components > 128) goto fail;
     for (i = 0; i < components; ++i) {
+        if (parser->p == parser->end) goto fail;
         if (*parser->p == 't') part = gnu_template(parser);
         else {
             if (!xxd_length(&parser->p, parser->end, &length)) goto fail;
-            part = gnu_cfront_identifier(parser->p, length);
+            part = gnu_cfront_identifier(parser->p, length, parser->depth);
             parser->p += length;
         }
         if (!part) goto fail;
-        if (parser->p < parser->end && *parser->p == 'X') {
+        if (gnu_accept(parser, 'X')) {
             xxd_buffer specialized = {0};
             char *argument = NULL;
             unsigned arguments = 0;
-            ++parser->p;
-            if (parser->p < parser->end && *parser->p == 'T') ++parser->p;
+            gnu_accept(parser, 'T');
             xxd_append(&specialized, part);
             xxd_char(&specialized, '<');
             while (parser->p < parser->end && *parser->p != '_') {
@@ -217,7 +205,7 @@ static char *gnu_name(gnu_parser *parser)
                 free(argument);
                 argument = NULL;
             }
-            if (!arguments || parser->p == parser->end || *parser->p++ != '_') {
+            if (!arguments || !gnu_accept(parser, '_')) {
                 xxd_dispose(&specialized);
                 free(part);
                 goto fail;
@@ -227,6 +215,7 @@ static char *gnu_name(gnu_parser *parser)
             part = xxd_take(&specialized);
         }
         if (i) xxd_append(&out, "::");
+        if (last_component && i + 1 == components) *last_component = out.length;
         xxd_append(&out, part);
         free(part);
     }
@@ -265,7 +254,7 @@ static char *gnu_type(gnu_parser *parser)
     if (++parser->depth > XXD_MAX_DEPTH || parser->p >= parser->end) goto fail;
     code = *parser->p;
     if (code == 'Q' || code == 't' || xxd_digit(code)) {
-        inner = gnu_name(parser);
+        inner = gnu_name(parser, NULL);
         if (!inner) goto fail;
         --parser->depth;
         return inner;
@@ -318,7 +307,7 @@ static char *gnu_type(gnu_parser *parser)
             free(argument);
             argument = NULL;
         }
-        if (parser->p == parser->end || *parser->p++ != '_') goto function_fail;
+        if (!gnu_accept(parser, '_')) goto function_fail;
         function_result = gnu_type(parser);
         if (!function_result) goto function_fail;
         xxd_append(&out, function_result);
@@ -330,14 +319,15 @@ static char *gnu_type(gnu_parser *parser)
         xxd_dispose(&function_args);
         inner = xxd_take(&out);
     } else if (code == 'A') {
-        const char *start = parser->p;
-        if (!number(parser, &n) || *parser->p != '_') goto fail;
-        ++parser->p;
+        const char *start = parser->p, *end;
+        if (!number(parser, &n)) goto fail;
+        end = parser->p;
+        if (!gnu_accept(parser, '_')) goto fail;
         inner = gnu_type(parser);
         if (!inner) goto fail;
         xxd_append(&out, inner);
         xxd_char(&out, '[');
-        xxd_append_n(&out, start, (size_t)(strchr(start, '_') - start));
+        xxd_append_n(&out, start, (size_t)(end - start));
         xxd_char(&out, ']');
         free(inner);
         inner = xxd_take(&out);
@@ -438,12 +428,10 @@ static char *try_function(const char *symbol, const char *signature, const char 
         xxd_append(&quals, *parser.p++ == 'C' ? " const" : " volatile");
     }
     if (xxd_digit(*parser.p) || *parser.p == 'Q' || *parser.p == 't') {
-        const char *p;
-        cls = gnu_name(&parser);
+        size_t last_component;
+        cls = gnu_name(&parser, &last_component);
         if (!cls || !remember(&parser, cls)) goto fail;
-        bare = cls;
-        for (p = cls; *p; ++p)
-            if (xxd_starts(p, "::")) bare = p + 2;
+        bare = cls + last_component;
     }
     if ((ctor || dtor) && !bare) goto fail;
     if (*parser.p == 'S') {
@@ -526,7 +514,7 @@ static char *try_scoped_data(const char *symbol, const char *signature, const ch
     parser.p = signature;
     parser.end = symbol + strlen(symbol);
     if (!xxd_digit(*parser.p) && *parser.p != 'Q' && *parser.p != 't') return NULL;
-    scope = gnu_name(&parser);
+    scope = gnu_name(&parser, NULL);
     if (!scope || parser.p != parser.end) goto fail;
     if (!xxd_append(&out, scope) || !xxd_append(&out, "::") || !xxd_append_n(&out, name, name_length)) goto fail;
     cleanup(&parser);
@@ -570,7 +558,7 @@ char *xxd_gnu2(const char *symbol, int tru64)
     if (xxd_starts(symbol, "__ti") || xxd_starts(symbol, "__tf") || xxd_starts(symbol, "__vt_")) {
         int table = symbol[2] == 'v';
         parser.p = symbol + (table ? 5 : 4);
-        type = table ? gnu_name(&parser) : gnu_type(&parser);
+        type = table ? gnu_name(&parser, NULL) : gnu_type(&parser);
         if (!type) return NULL;
         if (parser.p != parser.end) {
             free(type);
@@ -627,7 +615,7 @@ char *xxd_gnu2(const char *symbol, int tru64)
     /* Static class data: _<class>$member or _<class>.member. */
     if (symbol[0] == '_' && (xxd_digit(symbol[1]) || symbol[1] == 'Q' || symbol[1] == 't')) {
         parser.p = symbol + 1;
-        type = gnu_name(&parser);
+        type = gnu_name(&parser, NULL);
         if (!type) return NULL;
         if ((*parser.p != '$' && *parser.p != '.') || !parser.p[1]) {
             free(type);
@@ -642,7 +630,7 @@ char *xxd_gnu2(const char *symbol, int tru64)
     /* IBM XL exposes a qualified type name directly as Q<n>_... . */
     if (symbol[0] == 'Q') {
         parser.p = symbol;
-        type = gnu_name(&parser);
+        type = gnu_name(&parser, NULL);
         if (!type || parser.p != parser.end) {
             free(type);
             return NULL;

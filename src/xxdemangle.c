@@ -37,16 +37,34 @@ static int all_digits(const char *text)
     return 1;
 }
 
-xxdemangle_mode xxdemangle_detect_mode(const char *symbol)
+static size_t input_length(const char *symbol)
+{
+    size_t length = 0;
+    while (length <= XXDEMANGLE_MAX_INPUT && symbol[length]) ++length;
+    return length;
+}
+
+static int has_rust_hash(const char *p, const char *end)
+{
+    size_t length;
+    int has_parent = 0;
+    while (p < end && *p != '0' && xxd_length(&p, end, &length)) {
+        const char *name = p;
+        p += length;
+        if (p < end && *p == 'E')
+            return has_parent && (p + 1 == end || p[1] == '.') && xxd_rust_legacy_hash(name, length);
+        has_parent = 1;
+    }
+    return 0;
+}
+
+static xxdemangle_mode detect_mode(const char *symbol, size_t length)
 {
     const char *p, *tail;
-    size_t length = 0;
-    if (!symbol) return XXDEMANGLE_MODE_UNKNOWN;
-    while (length <= XXD_MAX_INPUT && symbol[length]) ++length;
-    if (!length || length > XXD_MAX_INPUT) return XXDEMANGLE_MODE_UNKNOWN;
+    if (!length || length > XXDEMANGLE_MAX_INPUT) return XXDEMANGLE_MODE_UNKNOWN;
     if (xxd_starts(symbol, "_OBJC_") || xxd_starts(symbol, "_i_") || xxd_starts(symbol, "_c_") || ((symbol[0] == '-' || symbol[0] == '+') && symbol[1] == '['))
         return XXDEMANGLE_MODE_OBJC;
-    if ((strstr(symbol, "$_$") || strstr(symbol, "_$$_")) && strchr(symbol, '$')) return XXDEMANGLE_MODE_PASCAL;
+    if (strstr(symbol, "$_$") || strstr(symbol, "_$$_")) return XXDEMANGLE_MODE_PASCAL;
     if ((symbol[0] == '?' || xxd_starts(symbol, ".?")) && strchr(symbol, '@')) return XXDEMANGLE_MODE_MSVC;
     if (xxd_starts(symbol, "W?")) return XXDEMANGLE_MODE_WATCOM;
     if (xxd_starts(symbol, "@_Z")) return XXDEMANGLE_MODE_GCC_WIN;
@@ -55,15 +73,8 @@ xxdemangle_mode xxdemangle_detect_mode(const char *symbol)
         p = symbol + (symbol[0] == 'R' ? 1 : (symbol[1] == 'R' ? 2 : 3));
         if (*p == 'C' || *p == 'N' || *p == 'I' || *p == 'M' || *p == 'X' || *p == 'Y') return XXDEMANGLE_MODE_RUST;
     }
-    if (xxd_starts(symbol, "_ZN") || xxd_starts(symbol, "__ZN")) {
-        tail = strstr(symbol, "17h");
-        if (tail && strlen(tail) >= 20 && tail[19] == 'E') {
-            size_t i;
-            for (i = 3; i < 19; ++i)
-                if (!xxd_digit(tail[i]) && !(tail[i] >= 'a' && tail[i] <= 'f')) break;
-            if (i == 19) return XXDEMANGLE_MODE_RUST;
-        }
-    }
+    if ((xxd_starts(symbol, "_ZN") || xxd_starts(symbol, "__ZN")) &&
+        has_rust_hash(symbol + (symbol[1] == '_' ? 4 : 3), symbol + length)) return XXDEMANGLE_MODE_RUST;
     if (xxd_starts(symbol, "CXX$_Z")) return XXDEMANGLE_MODE_GNU_V3;
     if (xxd_starts(symbol, "_Z")) {
         tail = strrchr(symbol, '@');
@@ -90,6 +101,11 @@ xxdemangle_mode xxdemangle_detect_mode(const char *symbol)
     if (xxd_starts(symbol, "main.") || xxd_starts(symbol, "runtime.") || xxd_starts(symbol, "go.") || strstr(symbol, "\xc2\xb7") || strstr(symbol, "\xe2\x88\x95"))
         return XXDEMANGLE_MODE_GO;
     return XXDEMANGLE_MODE_UNKNOWN;
+}
+
+xxdemangle_mode xxdemangle_detect_mode(const char *symbol)
+{
+    return symbol ? detect_mode(symbol, input_length(symbol)) : XXDEMANGLE_MODE_UNKNOWN;
 }
 
 static char *dispatch(const char *symbol, xxdemangle_mode mode)
@@ -123,26 +139,33 @@ static char *dispatch(const char *symbol, xxdemangle_mode mode)
     }
 }
 
-xxdemangle_status xxdemangle_alloc(const char *symbol, xxdemangle_mode mode, char **output)
+/* Only recognized names produce an owned string. Callers can use the original
+ * symbol and its measured length directly for the unrecognized case. */
+static xxdemangle_status parse_symbol(const char *symbol, xxdemangle_mode mode, char **parsed, size_t *length)
 {
-    size_t length = 0;
-    char *result;
-    if (!output) return XXDEMANGLE_STATUS_INVALID_ARGUMENT;
-    *output = NULL;
+    *parsed = NULL;
     if (!symbol || (unsigned)mode > XXDEMANGLE_MODE_PASCAL) return XXDEMANGLE_STATUS_INVALID_ARGUMENT;
-    while (length <= XXD_MAX_INPUT && symbol[length]) ++length;
-    if (length > XXD_MAX_INPUT) return XXDEMANGLE_STATUS_LIMIT_REACHED;
-    if (mode == XXDEMANGLE_MODE_AUTO) mode = xxdemangle_detect_mode(symbol);
+    *length = input_length(symbol);
+    if (*length > XXDEMANGLE_MAX_INPUT) return XXDEMANGLE_STATUS_LIMIT_REACHED;
+    if (mode == XXDEMANGLE_MODE_AUTO) mode = detect_mode(symbol, *length);
+    if (mode == XXDEMANGLE_MODE_UNKNOWN) return XXDEMANGLE_STATUS_UNRECOGNIZED;
     xxd_reset_allocation_error();
-    result = dispatch(symbol, mode);
+    *parsed = dispatch(symbol, mode);
     if (xxd_allocation_error()) {
-        free(result);
+        free(*parsed);
+        *parsed = NULL;
         return XXDEMANGLE_STATUS_OUT_OF_MEMORY;
     }
-    if (result) {
-        *output = result;
-        return XXDEMANGLE_STATUS_OK;
-    }
+    return *parsed ? XXDEMANGLE_STATUS_OK : XXDEMANGLE_STATUS_UNRECOGNIZED;
+}
+
+xxdemangle_status xxdemangle_alloc(const char *symbol, xxdemangle_mode mode, char **output)
+{
+    size_t length;
+    xxdemangle_status status;
+    if (!output) return XXDEMANGLE_STATUS_INVALID_ARGUMENT;
+    status = parse_symbol(symbol, mode, output, &length);
+    if (status != XXDEMANGLE_STATUS_UNRECOGNIZED) return status;
     *output = xxd_strndup(symbol, length);
     return *output ? XXDEMANGLE_STATUS_UNRECOGNIZED : XXDEMANGLE_STATUS_OUT_OF_MEMORY;
 }
@@ -150,17 +173,17 @@ xxdemangle_status xxdemangle_alloc(const char *symbol, xxdemangle_mode mode, cha
 xxdemangle_status xxdemangle_demangle(const char *symbol, xxdemangle_mode mode, char *output, size_t capacity, size_t *required_size)
 {
     char *result = NULL;
-    size_t needed;
+    size_t length, needed;
     xxdemangle_status status;
     if (required_size) *required_size = 0;
     if (!output && capacity) return XXDEMANGLE_STATUS_INVALID_ARGUMENT;
-    status = xxdemangle_alloc(symbol, mode, &result);
-    if (!result) return status;
-    needed = strlen(result) + 1;
+    status = parse_symbol(symbol, mode, &result, &length);
+    if (status != XXDEMANGLE_STATUS_OK && status != XXDEMANGLE_STATUS_UNRECOGNIZED) return status;
+    needed = (result ? strlen(result) : length) + 1;
     if (required_size) *required_size = needed;
     if (output) {
         if (capacity < needed) status = XXDEMANGLE_STATUS_BUFFER_TOO_SMALL;
-        else memmove(output, result, needed);
+        else memmove(output, result ? result : symbol, needed);
     }
     free(result);
     return status;

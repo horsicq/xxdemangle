@@ -98,6 +98,34 @@ int xxd_char(xxd_buffer *buffer, char ch)
 {
     return xxd_append_n(buffer, &ch, 1);
 }
+
+int xxd_append_utf8(xxd_buffer *out, uint32_t cp)
+{
+    char bytes[4];
+    size_t n;
+    if (!cp || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) return 0;
+    if (cp < 0x80) {
+        bytes[0] = (char)cp;
+        n = 1;
+    } else if (cp < 0x800) {
+        bytes[0] = (char)(0xc0 | (cp >> 6));
+        bytes[1] = (char)(0x80 | (cp & 63));
+        n = 2;
+    } else if (cp < 0x10000) {
+        bytes[0] = (char)(0xe0 | (cp >> 12));
+        bytes[1] = (char)(0x80 | ((cp >> 6) & 63));
+        bytes[2] = (char)(0x80 | (cp & 63));
+        n = 3;
+    } else {
+        bytes[0] = (char)(0xf0 | (cp >> 18));
+        bytes[1] = (char)(0x80 | ((cp >> 12) & 63));
+        bytes[2] = (char)(0x80 | ((cp >> 6) & 63));
+        bytes[3] = (char)(0x80 | (cp & 63));
+        n = 4;
+    }
+    return xxd_append_n(out, bytes, n);
+}
+
 void xxd_dispose(xxd_buffer *buffer)
 {
     free(buffer->data);
@@ -133,7 +161,7 @@ int xxd_length(const char **cursor, const char *end, size_t *value)
     if (p >= end || !xxd_digit(*p)) return 0;
     while (p < end && xxd_digit(*p)) {
         unsigned digit = (unsigned)(*p++ - '0');
-        if (n > (XXD_MAX_INPUT - digit) / 10) return 0;
+        if (n > (XXDEMANGLE_MAX_INPUT - digit) / 10) return 0;
         n = n * 10 + digit;
     }
     if (!n || n > (size_t)(end - p)) return 0;

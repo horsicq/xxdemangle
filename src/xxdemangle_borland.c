@@ -6,6 +6,7 @@
 
 typedef struct bc_type {
     char *base, *decl;
+    int accepts_sign;
 } bc_type;
 typedef struct bc_state {
     const char *p, *end;
@@ -18,6 +19,7 @@ static void bc_free(bc_type *t)
     free(t->base);
     free(t->decl);
     t->base = t->decl = NULL;
+    t->accepts_sign = 0;
 }
 static int bc_valid(const bc_type *t)
 {
@@ -25,10 +27,11 @@ static int bc_valid(const bc_type *t)
 }
 static bc_type bc_copy(const bc_type *t)
 {
-    bc_type r = {NULL, NULL};
+    bc_type r = {0};
     if (bc_valid(t)) {
         r.base = xxd_strdup(t->base);
         r.decl = xxd_strdup(t->decl);
+        r.accepts_sign = t->accepts_sign;
     }
     return r;
 }
@@ -149,7 +152,7 @@ static char *bc_named(const char *text, size_t n)
 }
 static bc_type bc_type_parse(bc_state *s)
 {
-    bc_type t = {NULL, NULL};
+    bc_type t = {0};
     char c;
     const char *base = NULL;
     xxd_buffer b = {0};
@@ -192,11 +195,11 @@ static bc_type bc_type_parse(bc_state *s)
                 t.base = xxd_take(&b);
             }
         } else {
-            if (strcmp(t.decl, "#") || !(xxd_starts(t.base, "char") || xxd_starts(t.base, "short") || xxd_starts(t.base, "int") || xxd_starts(t.base, "long") ||
-                                         xxd_starts(t.base, "__int64"))) {
+            if (!t.accepts_sign || strcmp(t.decl, "#")) {
                 bc_free(&t);
                 goto done;
             }
+            t.accepts_sign = 0;
             xxd_append(&b, c == 'u' ? "unsigned " : "signed ");
             xxd_append(&b, t.base);
             free(t.base);
@@ -253,11 +256,11 @@ static bc_type bc_type_parse(bc_state *s)
     }
     switch (c) {
         case 'v': base = "void"; break;
-        case 'c': base = "char"; break;
-        case 's': base = "short"; break;
-        case 'i': base = "int"; break;
-        case 'j': base = "__int64"; break;
-        case 'l': base = "long"; break;
+        case 'c': base = "char"; t.accepts_sign = 1; break;
+        case 's': base = "short"; t.accepts_sign = 1; break;
+        case 'i': base = "int"; t.accepts_sign = 1; break;
+        case 'j': base = "__int64"; t.accepts_sign = 1; break;
+        case 'l': base = "long"; t.accepts_sign = 1; break;
         case 'f': base = "float"; break;
         case 'd': base = "double"; break;
         case 'g': base = "long double"; break;
@@ -364,7 +367,7 @@ char *xxd_borland(const char *symbol)
     if (!symbol || *symbol != '@') return NULL;
     s.p = symbol + 1;
     s.end = symbol + strlen(symbol);
-    while (s.p < s.end) {
+    do {
         char *part = NULL;
         const char *start = s.p;
         if (count == XXD_MAX_DEPTH) goto done;
@@ -382,9 +385,7 @@ char *xxd_borland(const char *symbol)
         }
         if (!part) goto done;
         parts[count++] = part;
-        if (!bc_accept(&s, '@')) break;
-    }
-    if (!count) goto done;
+    } while (bc_accept(&s, '@'));
     if (special) {
         xxd_buffer n = {0};
         const char *template_start;

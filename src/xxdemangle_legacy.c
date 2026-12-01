@@ -12,33 +12,6 @@ static int hex_digit(char ch)
     return -1;
 }
 
-static int append_utf8(xxd_buffer *out, uint32_t cp)
-{
-    char bytes[4];
-    size_t n;
-    if (!cp || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) return 0;
-    if (cp < 0x80) {
-        bytes[0] = (char)cp;
-        n = 1;
-    } else if (cp < 0x800) {
-        bytes[0] = (char)(0xc0 | (cp >> 6));
-        bytes[1] = (char)(0x80 | (cp & 63));
-        n = 2;
-    } else if (cp < 0x10000) {
-        bytes[0] = (char)(0xe0 | (cp >> 12));
-        bytes[1] = (char)(0x80 | ((cp >> 6) & 63));
-        bytes[2] = (char)(0x80 | (cp & 63));
-        n = 3;
-    } else {
-        bytes[0] = (char)(0xf0 | (cp >> 18));
-        bytes[1] = (char)(0x80 | ((cp >> 12) & 63));
-        bytes[2] = (char)(0x80 | ((cp >> 6) & 63));
-        bytes[3] = (char)(0x80 | (cp & 63));
-        n = 4;
-    }
-    return xxd_append_n(out, bytes, n);
-}
-
 char *xxd_haskell(const char *symbol)
 {
     static const char lower_codes[] = "zabcdeghilmnpqrstuv";
@@ -83,7 +56,7 @@ char *xxd_haskell(const char *symbol)
                     value = value * 16 + (unsigned)digit;
                     ++p;
                 }
-                if (*p++ != 'U' || !append_utf8(&out, value)) goto fail;
+                if (*p++ != 'U' || !xxd_append_utf8(&out, value)) goto fail;
             }
         } else {
             code = strchr(prefix == 'z' ? lower_codes : upper_codes, *p++);
@@ -110,7 +83,7 @@ char *xxd_ocaml(const char *symbol)
             if (!p[1] || !p[2]) goto fail;
             hi = hex_digit(p[1]);
             lo = hex_digit(p[2]);
-            if (hi < 0 || lo < 0 || !append_utf8(&decoded, (unsigned)(hi * 16 + lo))) goto fail;
+            if (hi < 0 || lo < 0 || !xxd_append_utf8(&decoded, (unsigned)(hi * 16 + lo))) goto fail;
             p += 3;
         } else xxd_char(&decoded, *p++);
     }

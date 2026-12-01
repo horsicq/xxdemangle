@@ -48,6 +48,9 @@ int main(void) {
     check("?value@ns@@3HA", XXDEMANGLE_MODE_MSVC, "int ns::value");
     check("?value@class1@@0HA", XXDEMANGLE_MODE_MSVC, "private: static int class1::value");
     check("?p@@3PEAHEA", XXDEMANGLE_MODE_MSVC64, "int *p");
+    check("?f@@YAXPEBQEAHPECREAHPEDSEAH@Z", XXDEMANGLE_MODE_MSVC,
+          "void __cdecl f(int * const *, int * volatile *, int * const volatile *)");
+    check("?f@@YAXAEBQEAH0@Z", XXDEMANGLE_MODE_MSVC, "void __cdecl f(int * const &, int * const &)");
     check("?f@@YAXPAH0@Z", XXDEMANGLE_MODE_MSVC, "void __cdecl f(int *, int *)");
     check("?f@@YAXPAHPAHPAD1@Z", XXDEMANGLE_MODE_MSVC, "void __cdecl f(int *, int *, char *, int *)");
     check("??0?$Box@H@@QAE@XZ", XXDEMANGLE_MODE_MSVC32, "public: __thiscall Box<int>::Box(void)");
@@ -89,6 +92,7 @@ int main(void) {
 
     check("@XXFUNC1$qv", XXDEMANGLE_MODE_BORLAND32, "XXFUNC1()");
     check("@TYPE_UINT$qui", XXDEMANGLE_MODE_BORLAND32, "TYPE_UINT(unsigned int)");
+    check("@qualify$qxiut1", XXDEMANGLE_MODE_BORLAND32, "qualify(int const, unsigned int const)");
     check("@TYPE_VARARGS$qve", XXDEMANGLE_MODE_BORLAND32, "TYPE_VARARGS(...)");
     check("@func2$qqri", XXDEMANGLE_MODE_BORLAND32, "__fastcall func2(int)");
     check("@func3$qqsi", XXDEMANGLE_MODE_BORLAND32, "__stdcall func3(int)");
@@ -109,6 +113,8 @@ int main(void) {
 
     check("W?XXFUNC1$n()i", XXDEMANGLE_MODE_WATCOM, "int XXFUNC1()");
     check("W?func1$n(i)i", XXDEMANGLE_MODE_WATCOM, "int func1(int)");
+    check("W?func1$n(v)i", XXDEMANGLE_MODE_WATCOM, "int func1(void)");
+    check("W?func1$n(ie)i", XXDEMANGLE_MODE_WATCOM, "int func1(int, ...)");
     check("W?$ct:class1$n()_", XXDEMANGLE_MODE_WATCOM, "class1::class1()");
     check("W?$dt:class1$n()_", XXDEMANGLE_MODE_WATCOM, "class1::~class1()");
     check("W?$aa:class1$n(rnx$0$)$0$", XXDEMANGLE_MODE_WATCOM, "class1 class1::operator=(const class1 &)");
@@ -128,10 +134,14 @@ int main(void) {
     raw("?f@@YAXP6AHH@Z", XXDEMANGLE_MODE_MSVC);
     raw("?f@@YAXPAY99H@Z", XXDEMANGLE_MODE_MSVC);
     raw("@bad$q!", XXDEMANGLE_MODE_BORLAND32);
+    raw("@ns@value@", XXDEMANGLE_MODE_BORLAND32);
+    raw("@bad$qug", XXDEMANGLE_MODE_BORLAND32);
+    raw("@bad$qu6intbox", XXDEMANGLE_MODE_BORLAND32);
     raw("@bad$qpiit9", XXDEMANGLE_MODE_BORLAND32);
     raw("@bad$qpqv", XXDEMANGLE_MODE_BORLAND32);
     raw("W?func$n(i)iJUNK", XXDEMANGLE_MODE_WATCOM);
     raw("W?func$n(9)i", XXDEMANGLE_MODE_WATCOM);
+    raw("W?func$n(iv)i", XXDEMANGLE_MODE_WATCOM);
     raw("W?$ctn()_", XXDEMANGLE_MODE_WATCOM);
     raw("W?bad$n[123i", XXDEMANGLE_MODE_WATCOM);
     {

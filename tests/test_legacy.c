@@ -39,6 +39,8 @@ int main(void)
     check("__pl__3BarFi", XXDEMANGLE_MODE_GNU_V2, "Bar::operator+(int)");
     check("__ct__3FooFv", XXDEMANGLE_MODE_GNU_V2, "Foo::Foo(void)");
     check("__dt__3FooFv", XXDEMANGLE_MODE_GNU_V2, "Foo::~Foo(void)");
+    check("__ct__t3Box1ZQ22ns4ItemFv", XXDEMANGLE_MODE_GNU_V2, "Box<ns::Item>::Box(void)");
+    check("__dt__Q22nbt3Box1ZQ22ns4ItemFv", XXDEMANGLE_MODE_GNU_V2, "nb::Box<ns::Item>::~Box(void)");
     check("Q2_1X1Y", XXDEMANGLE_MODE_GNU_V2, "X::Y");
     check("X__12T5__pt__3_1x", XXDEMANGLE_MODE_AUTO, "T5<x>::X");
     check("count__3Bar", XXDEMANGLE_MODE_GNU_V2, "Bar::count");

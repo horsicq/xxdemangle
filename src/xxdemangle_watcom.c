@@ -260,8 +260,9 @@ static char *wc_type(wc_state *s, const char *core)
         xxd_char(&b, '(');
         while (s->p < s->end && *s->p != ')') {
             char *arg = wc_type(s, "");
+            int last = s->p < s->end && *s->p == ')';
             if (!arg) goto done;
-            if (!*arg || ((!strcmp(arg, "void") || !strcmp(arg, "...")) && (s->p == s->end || *s->p != ')'))) {
+            if (!*arg || (!strcmp(arg, "void") && (count || !last)) || (!strcmp(arg, "...") && !last)) {
                 free(arg);
                 goto done;
             }
