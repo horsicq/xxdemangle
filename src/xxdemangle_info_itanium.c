@@ -461,29 +461,24 @@ static int ii_declarations(ii_state *s)
     return 1;
 }
 
-/* Types up to one of the characters that can follow a list. */
-static int ii_types(ii_state *s, ii_node *list, const char *stop)
+/* A bare v stands for an empty parameter list. Only the last parameter can be z. */
+static int ii_parameters(ii_state *s, ii_node *list, const char *stop)
 {
+    int ended = 0;
+    if (!list) return 0;
     while (s->p < s->end && !strchr(stop, *s->p)) {
         /* Reference qualifier of a function type: RE, OE. */
         if (*stop == 'E' && (ii_has(s, "RE") || ii_has(s, "OE"))) break;
-        if (!ii_append(s, list, ii_type(s))) return 0;
+        if (ended) return 0;
+        if (ii_accept(s, "v")) {
+            if (list->count) return 0;
+            ended = 1;
+        } else {
+            ended = *s->p == 'z';
+            if (!ii_append(s, list, ii_type(s))) return 0;
+        }
     }
-    return list && list->count > 0;
-}
-
-static int ii_is_void(const ii_node *node)
-{
-    return node->kind == II_BUILTIN && node->number == 0;
-}
-
-/* "v" alone means that there are none. */
-static void ii_drop_void(ii_node *list)
-{
-    if (list->count == 1 && ii_is_void(list->first->node)) {
-        list->first = list->last = NULL;
-        list->count = 0;
-    }
+    return ended || list->count > 0;
 }
 
 static ii_node *ii_unnamed(ii_state *s)
@@ -495,8 +490,7 @@ static ii_node *ii_unnamed(ii_state *s)
         node = ii_new(s, II_UNNAMED, NULL, NULL);
     } else if (ii_accept(s, "Ul")) {
         node = ii_new(s, II_LAMBDA, NULL, NULL);
-        if (!node || !ii_declarations(s) || !ii_types(s, node, "E") || !ii_accept(s, "E") || !ii_sequence_id(s, 10, &index)) return NULL;
-        ii_drop_void(node);
+        if (!node || !ii_declarations(s) || !ii_parameters(s, node, "E") || !ii_accept(s, "E") || !ii_sequence_id(s, 10, &index)) return NULL;
     } else return NULL;
     if (node) node->number = (int)index + 1;
     return node;
@@ -742,8 +736,7 @@ static ii_node *ii_function_type(ii_state *s, int qualifiers)
     if (!ii_accept(s, "F")) return NULL;
     ii_accept(s, "Y");
     node->a = ii_type(s);
-    if (!node->a || !ii_types(s, node, "E")) return NULL;
-    ii_drop_void(node);
+    if (!node->a || !ii_parameters(s, node, "E")) return NULL;
     if (ii_accept(s, "R")) node->ref = XXDEMANGLE_REF_LVALUE;
     else if (ii_accept(s, "O")) node->ref = XXDEMANGLE_REF_RVALUE;
     return ii_accept(s, "E") ? node : NULL;
@@ -1117,8 +1110,7 @@ static ii_node *ii_requires(ii_state *s)
     ii_node *list = ii_new(s, II_SEQUENCE, NULL, NULL), *parameters = NULL;
     if (ii_accept(s, "rQ")) {
         parameters = ii_new(s, II_LIST, NULL, NULL);
-        if (!ii_types(s, parameters, "_") || !ii_accept(s, "_")) return NULL;
-        ii_drop_void(parameters);
+        if (!ii_parameters(s, parameters, "_") || !ii_accept(s, "_")) return NULL;
         list = ii_sequence(s, "requires(", parameters, NULL, NULL, ") {");
     } else {
         s->p += 2;
@@ -1359,8 +1351,7 @@ static ii_node *ii_encoding_body(ii_state *s)
         node->b = ii_type(s);
         if (!node->b) return NULL;
     }
-    if (!ii_types(s, node, "E.@Q")) return NULL;
-    ii_drop_void(node);
+    if (!ii_parameters(s, node, "E.@Q")) return NULL;
     if (ii_accept(s, "Q") && !ii_expression(s)) return NULL;
     return node;
 }
@@ -1773,8 +1764,7 @@ static int ii_public_list(ii_state *s, const ii_node *list, const xxdemangle_typ
             if (pack) s->pack_index = i;
             entry->type = ii_public(s, item);
             s->pack_index = saved;
-            if (!entry->type) return 0;
-            if (entry->type->kind == XXDEMANGLE_TYPE_UNKNOWN) *complete = 0;
+            if (!entry->type || entry->type->kind == XXDEMANGLE_TYPE_VOID || *variadic) return 0;
             if (entry->type->kind == XXDEMANGLE_TYPE_VARIADIC) *variadic = 1;
             entry->next = last;
             last = entry;
@@ -1782,7 +1772,9 @@ static int ii_public_list(ii_state *s, const ii_node *list, const xxdemangle_typ
         }
     }
     *types = xi_type_array(s->a, last, *count);
-    return *types != NULL;
+    if (!*types) return 0;
+    if (*complete) *complete = xi_types_known(*types, *count);
+    return 1;
 }
 
 static xxdemangle_type_kind ii_class_kind(ii_state *s, ii_node *node)

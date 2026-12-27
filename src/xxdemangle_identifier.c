@@ -262,7 +262,9 @@ static int id_is_keyword(const char *text)
         "auto",     "break",   "case",    "char",   "const",    "continue",      "default",  "do",       "double",       "else",      "enum",     "extern",
         "float",    "for",     "goto",    "if",     "inline",   "int",           "long",     "register", "restrict",     "return",    "short",    "signed",
         "sizeof",   "static",  "struct",  "switch", "typedef",  "union",         "unsigned", "void",     "volatile",     "while",     "alignas",  "alignof",
-        "bool",     "constexpr", "false", "nullptr", "static_assert", "thread_local", "true", "typeof",  "typeof_unqual", "asm",      "fortran",  "main"};
+        "bool",     "constexpr", "false", "nullptr", "static_assert", "thread_local", "true", "typeof",  "typeof_unqual", "asm",      "fortran",  "main",
+        "_Alignas", "_Alignof", "_Atomic", "_BitInt", "_Bool", "_Complex", "_Decimal32", "_Decimal64", "_Decimal128", "_Generic", "_Imaginary",
+        "_Noreturn", "_Static_assert", "_Thread_local"};
     size_t i;
     for (i = 0; i < sizeof(keywords) / sizeof(keywords[0]); ++i)
         if (!strcmp(text, keywords[i])) return 1;

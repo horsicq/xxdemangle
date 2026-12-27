@@ -318,7 +318,8 @@ typedef struct xxdemangle_info {
     unsigned long long literal_bytes; /* Full length with the terminator. */
 } xxdemangle_info;
 
-/* Take a name apart. The result and everything it points to lie in one block.
+/* Take a name apart. The result uses one block and can also refer to static
+ * string literals. Never free individual fields.
  * Modes other than AUTO and the MSVC and GNU V3 families, and names of other
  * languages, return UNRECOGNIZED. Damaged names return UNRECOGNIZED or
  * LIMIT_REACHED. *info is NULL unless there is a result.

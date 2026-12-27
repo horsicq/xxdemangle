@@ -82,6 +82,9 @@ static const name_case names[] = {
     {"??@0123456789abcdef0123456789abcdef@", K(OTHER), "", "??@0123456789abcdef0123456789abcdef@", NULL, "-", NULL, "_0123456789abcdef0123456789abcdef"},
     /* Itanium functions. */
     {"_Z1fv", F, "", "f", NULL, "", NULL, "f"},
+    {"_Z1fPVKiS0_", F, "", "f", NULL, "int const volatile*; int const volatile*", NULL, "f"},
+    {"_Z1fPDoFvvES0_", F, "", "f", NULL, "void (*)() noexcept; void (*)() noexcept", NULL, "f"},
+    {"_Z1gM3FooKDoFvvES1_", F, "", "g", NULL, "void (Foo::*)() const noexcept; void (Foo::*)() const noexcept", NULL, "g"},
     {"_ZN5Shape4areaEi", S, "Shape", "area", NULL, "int", NULL, "Shape__area"},
     {"_ZNK5Shape4areaEv", M, "Shape", "area", NULL, "", NULL, "Shape__area"},
     {"_ZN5ShapeC1ERKS_", K(CONSTRUCTOR), "Shape", "Shape", NULL, "Shape const&", NULL, "Shape__ctor"},
@@ -92,6 +95,7 @@ static const name_case names[] = {
     {"_ZNK1AcvbEv", K(CONVERSION), "A", "operator bool", "bool", "", NULL, "A__operator_bool"},
     {"_ZN12_GLOBAL__N_11fEv", F, "(anonymous namespace)", "f", NULL, "", NULL, "anon__f"},
     {"_Z1fIJidEEvDpT_", F, "", "f<int, double>", "void", "int; double", NULL, "f_int_double"},
+    {"_Z1hIJEEviDpRKT_", F, "", "h<>", "void", "int", NULL, "h"},
     /* The elements of a pack inside an element of a pack. */
     {"_Z1fIJ1VIJidEE1WEEvDpRT_", F, "", "f<V<int, double>, W>", "void", "V<int, double>&; W&", NULL, "f_V_int_double_W"},
     /* A parameter that a constraint precedes, and a trailing requirement. */
@@ -179,6 +183,8 @@ static void check_microsoft(void)
 
 static void check_itanium(void)
 {
+    static const char *const invalid_parameters[] = {"_Z3foovi", "_Z3fooiv", "_Z3foozi", "_Z3foozz", "_Z1fPFvziE", "_Z1fPFvviE"};
+    size_t i;
     xxdemangle_info *info = take("_ZN5Shape4areaEi");
     if (info) {
         CHECK(info->scheme == XXDEMANGLE_SCHEME_ITANIUM && info->access == XXDEMANGLE_ACCESS_NOT_STATED && info->is_virtual == XXDEMANGLE_NOT_STATED);
@@ -203,11 +209,32 @@ static void check_itanium(void)
     info = take("_Z1fi.constprop.0");
     if (info) CHECK(same(info->suffix, ".constprop.0") && same(info->name, "f"));
     xxdemangle_free(info);
+    info = take("_Z3foov");
+    if (info) CHECK(info->has_parameters && info->parameters_complete && !info->parameter_count && !info->is_variadic);
+    xxdemangle_free(info);
+    info = take("_Z3fooiz");
+    if (info) CHECK(info->parameters_complete && info->is_variadic && same(list(info), "int; ..."));
+    xxdemangle_free(info);
+    info = take("_Z1fPFvizE");
+    if (info) CHECK(info->parameters_complete && !info->is_variadic && same(list(info), "void (*)(int, ...)"));
+    xxdemangle_free(info);
+    for (i = 0; i < sizeof(invalid_parameters) / sizeof(invalid_parameters[0]); ++i) {
+        CHECK(xxdemangle_info_alloc(invalid_parameters[i], XXDEMANGLE_MODE_AUTO, &info) == XXDEMANGLE_STATUS_UNRECOGNIZED && !info);
+        xxdemangle_free(info);
+    }
     /* Names that GCC and Clang write differently after "sr". */
     xxdemangle_free(take("_ZNSt6chrono13duration_castINS_8durationIhSt5ratioILx1ELx1EEEExS3_EENSt9enable_ifIXsrNS_13__is_durationIT_EE5valueES7_E4typeERKNS1_IT0_T1_EE"));
     /* A type that is not understood. */
     info = take("_Z1fDv4_ii");
     if (info) CHECK(info->parameter_count == 2 && !info->parameters_complete && info->parameters[0]->kind == XXDEMANGLE_TYPE_UNKNOWN);
+    xxdemangle_free(info);
+    info = take("_Z1fPDv4_i");
+    if (info) CHECK(info->parameter_count == 1 && !info->parameters_complete && info->parameters[0]->kind == XXDEMANGLE_TYPE_POINTER &&
+                    info->parameters[0]->target && info->parameters[0]->target->kind == XXDEMANGLE_TYPE_UNKNOWN);
+    xxdemangle_free(info);
+    info = take("_Z1fPFvDv4_iE");
+    if (info) CHECK(info->parameter_count == 1 && !info->parameters_complete && info->parameters[0]->target &&
+                    info->parameters[0]->target->kind == XXDEMANGLE_TYPE_FUNCTION && !info->parameters[0]->target->parameters_complete);
     xxdemangle_free(info);
 }
 
@@ -351,6 +378,7 @@ static void check_identifiers(void)
     static const struct {
         const char *symbol, *text;
     } cases[] = {{"?int@@YAXXZ", "int_"}, {"_Z4mainv", "main_"}, {"??RA@@QEAAHH@Z", "A__operator_call"}, {"_ZN1AixEi", "A__operator_index"}, {"_ZN1ApLEi", "A__operator_add_assign"},
+                 {"_Z7_Atomicv", "_Atomic_"}, {"_Z5_Boolv", "_Bool_"}, {"_Z7_BitIntv", "_BitInt_"},
                  {"_Zli3_kme", "operator_literal_km"}, {"_ZdaPv", "operator_delete_array"}, {"_Z3\303\251tv", "xc3xa9t"}, {"_Z1fILin3EEvv", "f_m3"}};
     char identifier[XXDEMANGLE_MAX_IDENTIFIER + 1], long_name[600];
     xxdemangle_info *info;

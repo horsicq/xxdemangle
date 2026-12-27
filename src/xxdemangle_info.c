@@ -126,8 +126,14 @@ const xxdemangle_type *const *xi_type_array(xi_arena *a, const xi_list *last, si
 int xi_types_known(const xxdemangle_type *const *types, size_t count)
 {
     size_t i;
-    for (i = 0; i < count; ++i)
-        if (types[i]->kind == XXDEMANGLE_TYPE_UNKNOWN) return 0;
+    for (i = 0; i < count; ++i) {
+        const xxdemangle_type *type;
+        /* Nested functions already record whether their own parameters are known. */
+        for (type = types[i]; type; type = type->target) {
+            if (type->kind == XXDEMANGLE_TYPE_UNKNOWN || (type->owner && type->owner->kind == XXDEMANGLE_TYPE_UNKNOWN) ||
+                (type->kind == XXDEMANGLE_TYPE_FUNCTION && !type->parameters_complete)) return 0;
+        }
+    }
     return 1;
 }
 

@@ -34,6 +34,7 @@ int main(void)
         {XXDEMANGLE_MODE_RUST, "_ZN4test4main17h0123456789abcdefE.", NULL},
         {XXDEMANGLE_MODE_RUST, "_ZN4test4main17h0123456789abcdefEv", NULL},
         {XXDEMANGLE_MODE_RUST, "_ZN4test11_$LT$u8$GT$17h0123456789abcdefE", "test::<u8>"},
+        {XXDEMANGLE_MODE_AUTO, "_ZN4test10_$LT$_$GT$17h0123456789abcdefE", "test::<_>"},
         {XXDEMANGLE_MODE_RUST, "_ZN4test8a..b$C$c17h0123456789abcdefE", "test::a::b,c"},
         {XXDEMANGLE_MODE_RUST, "_ZN4test6$u20$x17h0123456789abcdefE", "test:: x"},
         {XXDEMANGLE_MODE_RUST, "_RNvC4test4main", "test::main"},
@@ -160,6 +161,7 @@ int main(void)
         {XXDEMANGLE_MODE_PASCAL, "EXAMPLE_$$_", NULL},
         {XXDEMANGLE_MODE_SWIFT, "$s4main3foo", NULL},
         {XXDEMANGLE_MODE_SWIFT, "$s4main3fooyyFJUNK", NULL},
+        {XXDEMANGLE_MODE_SWIFT, "$s4main3fooyyFuu", NULL},
         {XXDEMANGLE_MODE_SWIFT, "$sSiS999999999iD", NULL},
         {XXDEMANGLE_MODE_SWIFT, "$sA999999999AD", NULL},
         {XXDEMANGLE_MODE_SWIFT, "_T4main3foo", NULL}

@@ -64,6 +64,9 @@ static xxdemangle_mode detect_mode(const char *symbol, size_t length)
     if (!length || length > XXDEMANGLE_MAX_INPUT) return XXDEMANGLE_MODE_UNKNOWN;
     if (xxd_starts(symbol, "_OBJC_") || xxd_starts(symbol, "_i_") || xxd_starts(symbol, "_c_") || ((symbol[0] == '-' || symbol[0] == '+') && symbol[1] == '['))
         return XXDEMANGLE_MODE_OBJC;
+    /* A legacy Rust escape such as $LT$_$GT$ contains the Pascal separator. */
+    if ((xxd_starts(symbol, "_ZN") || xxd_starts(symbol, "__ZN")) &&
+        has_rust_hash(symbol + (symbol[1] == '_' ? 4 : 3), symbol + length)) return XXDEMANGLE_MODE_RUST;
     if (strstr(symbol, "$_$") || strstr(symbol, "_$$_")) return XXDEMANGLE_MODE_PASCAL;
     if ((symbol[0] == '?' || xxd_starts(symbol, ".?")) && strchr(symbol, '@')) return XXDEMANGLE_MODE_MSVC;
     if (xxd_starts(symbol, "W?")) return XXDEMANGLE_MODE_WATCOM;
@@ -73,8 +76,6 @@ static xxdemangle_mode detect_mode(const char *symbol, size_t length)
         p = symbol + (symbol[0] == 'R' ? 1 : (symbol[1] == 'R' ? 2 : 3));
         if (*p == 'C' || *p == 'N' || *p == 'I' || *p == 'M' || *p == 'X' || *p == 'Y') return XXDEMANGLE_MODE_RUST;
     }
-    if ((xxd_starts(symbol, "_ZN") || xxd_starts(symbol, "__ZN")) &&
-        has_rust_hash(symbol + (symbol[1] == '_' ? 4 : 3), symbol + length)) return XXDEMANGLE_MODE_RUST;
     if (xxd_starts(symbol, "CXX$_Z")) return XXDEMANGLE_MODE_GNU_V3;
     if (xxd_starts(symbol, "_Z")) {
         tail = strrchr(symbol, '@');

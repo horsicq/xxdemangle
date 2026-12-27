@@ -943,7 +943,7 @@ static int swift_operator(swift_parser *s)
                 s->size -= 3;
                 return swift_text(s, SW_TYPE, swift_save(s, &out), 0);
             }
-            return 1;
+            return 0;
         case 'p':
             if (s->size && s->stack[s->size - 1].kind == SW_MARK && !strcmp(s->stack[s->size - 1].text, "y")) {
                 --s->size;

@@ -525,12 +525,13 @@ static const char *it_parameters(it_context *c, char terminator)
         it_type *type = it_parse_type(c);
         if (!type || !(text = it_render(c, type, ""))) goto fail;
         ++parsed;
-        if (!*text && type->kind == IT_ARGUMENT_PACK) continue;
+        if (!*text && (type->kind == IT_ARGUMENT_PACK || type->kind == IT_PACK)) continue;
         if (strcmp(text, "void") == 0) {
             if (count || !it_end_of_parameters(c, terminator)) goto fail;
             ++count;
             break;
         }
+        if (strcmp(text, "...") == 0 && !it_end_of_parameters(c, terminator)) goto fail;
         if (count++) xxd_append(&buffer, ", ");
         xxd_append(&buffer, text);
         if (count >= IT_MAX_ITEMS) goto fail;
@@ -543,6 +544,38 @@ fail:
     return NULL;
 }
 
+/* A group of CV qualifiers introduces one substitution. For a function the
+ * qualifiers and exception specification are part of the function type itself. */
+static it_type *it_qualified_type(it_context *c)
+{
+    static const char *const qualifiers[] = {
+        "", "const", "volatile", "const volatile", "restrict", "const restrict", "volatile restrict", "const volatile restrict"};
+    unsigned flags = 0;
+    int no_throw;
+    it_type *child;
+    if (it_char(c, 'r')) flags |= XXDEMANGLE_RESTRICT;
+    if (it_char(c, 'V')) flags |= XXDEMANGLE_VOLATILE;
+    if (it_char(c, 'K')) flags |= XXDEMANGLE_CONST;
+    no_throw = it_has(c, "Do");
+    if (no_throw) c->p += 2;
+    if (it_char(c, 'F')) {
+        const char *parameters, *text, *suffix = "";
+        it_char(c, 'Y');
+        child = it_parse_type(c);
+        if (!child || !(parameters = it_parameters(c, 'E'))) return NULL;
+        if (it_char(c, 'R')) suffix = " &";
+        else if (it_char(c, 'O')) suffix = " &&";
+        if (!it_char(c, 'E')) return NULL;
+        text = it_join(c, "(", parameters, flags ? ") " : ")");
+        text = it_join(c, text, qualifiers[flags], suffix);
+        if (no_throw) text = it_join(c, text, " noexcept", "");
+        return text ? it_node(c, IT_FUNCTION, text, child) : NULL;
+    }
+    if (no_throw || !flags) return NULL;
+    child = it_parse_type(c);
+    return child ? it_node(c, IT_QUAL, qualifiers[flags], child) : NULL;
+}
+
 static it_type *it_parse_type(it_context *c)
 {
     it_type *node = NULL, *child;
@@ -551,6 +584,10 @@ static it_type *it_parse_type(it_context *c)
     int add = 1;
     if (!it_enter(c)) return NULL;
     if (c->p == c->end) goto fail;
+    if (*c->p == 'r' || *c->p == 'V' || *c->p == 'K' || *c->p == 'F' || it_has(c, "Do")) {
+        node = it_qualified_type(c);
+        goto done;
+    }
     text = it_builtin(c);
     if (text) {
         node = it_node(c, IT_TEXT, text, NULL);
@@ -570,31 +607,11 @@ static it_type *it_parse_type(it_context *c)
             }
             node = it_node(c, code == 'P' ? IT_PTR : code == 'R' ? IT_REF : IT_RREF, NULL, child);
             break;
-        case 'K':
-        case 'V':
-        case 'r':
-            child = it_parse_type(c);
-            if (!child) goto fail;
-            node = it_node(c, IT_QUAL, code == 'K' ? "const" : code == 'V' ? "volatile" : "restrict", child);
-            break;
         case 'A':
             text = c->p < c->end && *c->p == '_' ? "" : it_number(c, 0);
             if (!text || !it_char(c, '_') || !(child = it_parse_type(c))) goto fail;
             node = it_node(c, IT_ARRAY, text, child);
             break;
-        case 'F': {
-            const char *parameters, *suffix = "";
-            it_char(c, 'Y');
-            child = it_parse_type(c);
-            if (!child || !(parameters = it_parameters(c, 'E'))) goto fail;
-            if (it_char(c, 'R')) suffix = " &";
-            else if (it_char(c, 'O')) suffix = " &&";
-            if (!it_char(c, 'E')) goto fail;
-            text = it_join(c, "(", parameters, ")");
-            text = it_join(c, text, suffix, "");
-            node = it_node(c, IT_FUNCTION, text, child);
-            break;
-        }
         case 'M': {
             it_type *owner = it_parse_type(c);
             child = it_parse_type(c);
@@ -696,10 +713,6 @@ static it_type *it_parse_type(it_context *c)
                 child = it_parse_type(c);
                 if (!child) goto fail;
                 node = child->kind == IT_ARGUMENT_PACK ? child : it_node(c, IT_PACK, NULL, child);
-            } else if (it_char(c, 'o')) {
-                child = it_parse_type(c);
-                if (!child || child->kind != IT_FUNCTION) goto fail;
-                node = it_node(c, IT_QUAL, "noexcept", child);
             } else goto fail;
             break;
         case 'C':
