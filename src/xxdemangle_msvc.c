@@ -581,7 +581,7 @@ static ms_type ms_function_type(ms_state *s, int member)
     const char *call;
     char *params = NULL;
     xxd_buffer core = {0};
-    int qual = 0;
+    int qual = 0, is_noexcept = 0;
     char ref = 0;
     if (member) {
         ms_extended(s);
@@ -594,7 +594,10 @@ static ms_type ms_function_type(ms_state *s, int member)
     t = ms_parse_type(s);
     if (!ms_valid(&t)) goto fail;
     params = ms_params(s);
-    if (!params || !ms_accept(s, 'Z')) goto fail;
+    if (!params) goto fail;
+    /* A non-throwing function type uses _E instead of the final Z. */
+    if (ms_prefix(s, "_E")) is_noexcept = 1;
+    else if (!ms_accept(s, 'Z')) goto fail;
     xxd_char(&core, '(');
     xxd_append(&core, call);
     xxd_append(&core, " #)(");
@@ -602,6 +605,7 @@ static ms_type ms_function_type(ms_state *s, int member)
     xxd_char(&core, ')');
     if (qual) xxd_append(&core, qual == 1 ? " const" : qual == 2 ? " volatile" : " const volatile");
     if (ref) xxd_append(&core, ref == 'G' ? " &" : " &&");
+    if (is_noexcept) xxd_append(&core, " noexcept");
     if (core.failed || !ms_apply_cv(&t) || !ms_set_decl(&t, core.data)) goto fail;
     free(params);
     xxd_dispose(&core);

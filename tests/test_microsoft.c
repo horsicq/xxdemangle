@@ -55,6 +55,20 @@ int main(void) {
     check("?f@@YAXPAHPAHPAD1@Z", XXDEMANGLE_MODE_MSVC, "void __cdecl f(int *, int *, char *, int *)");
     check("??0?$Box@H@@QAE@XZ", XXDEMANGLE_MODE_MSVC32, "public: __thiscall Box<int>::Box(void)");
     check("?f@@YAXP6AHH@Z@Z", XXDEMANGLE_MODE_MSVC, "void __cdecl f(int (__cdecl *)(int))");
+    /* C++17 function types: clang++ --target=x86_64-pc-windows-msvc. */
+    check("?q@@YAXP6AXH@_E@Z", XXDEMANGLE_MODE_MSVC, "void __cdecl q(void (__cdecl *)(int) noexcept)");
+    check("?q@@YAXP6AXH@_E@Z", XXDEMANGLE_MODE_AUTO, "void __cdecl q(void (__cdecl *)(int) noexcept)");
+    check("?q@@YAXP6AXH@_E@Z", XXDEMANGLE_MODE_MSVC64, "void __fastcall q(void (__fastcall *)(int) noexcept)");
+    check("?throwing@@YAXP6AXH@Z@Z", XXDEMANGLE_MODE_MSVC, "void __cdecl throwing(void (__cdecl *)(int))");
+    check("?empty@@YAXP6AXX_E@Z", XXDEMANGLE_MODE_MSVC, "void __cdecl empty(void (__cdecl *)(void) noexcept)");
+    check("?variadic@@YAXP6AXHZ_E@Z", XXDEMANGLE_MODE_MSVC, "void __cdecl variadic(void (__cdecl *)(int, ...) noexcept)");
+    check("?member@@YAXP8A@@EGBAXH@_E@Z", XXDEMANGLE_MODE_MSVC,
+          "void __cdecl member(void (__cdecl A::*)(int) const & noexcept)");
+    check("?reference@@YAXA6AXH@_E@Z", XXDEMANGLE_MODE_MSVC, "void __cdecl reference(void (__cdecl &)(int) noexcept)");
+    check("?repeated@@YAXP6AXH@_E0@Z", XXDEMANGLE_MODE_MSVC,
+          "void __cdecl repeated(void (__cdecl *)(int) noexcept, void (__cdecl *)(int) noexcept)");
+    check("?mixed@@YAXP6AXH@ZP6AXH@_E@Z", XXDEMANGLE_MODE_MSVC,
+          "void __cdecl mixed(void (__cdecl *)(int), void (__cdecl *)(int) noexcept)");
     check("?f@@YAXPAY02H@Z", XXDEMANGLE_MODE_MSVC, "void __cdecl f(int (*)[3])");
     check("?f@@YAX$$QAH@Z", XXDEMANGLE_MODE_MSVC, "void __cdecl f(int &&)");
     check("??$invoke@P6AXPEAX@ZAEAPEAX@wistd@@YAX$$QEAP6AXPEAX@ZAEAPEAX@Z", XXDEMANGLE_MODE_MSVC,
@@ -132,6 +146,10 @@ int main(void) {
     raw("?foo@@YAHH@Zjunk", XXDEMANGLE_MODE_MSVC);
     raw("?f@@YAXPAH9@Z", XXDEMANGLE_MODE_MSVC);
     raw("?f@@YAXP6AHH@Z", XXDEMANGLE_MODE_MSVC);
+    raw("?q@@YAXP6AXH@_F@Z", XXDEMANGLE_MODE_MSVC);
+    raw("?q@@YAXP6AXH@_@Z", XXDEMANGLE_MODE_MSVC);
+    raw("?q@@YAXP6AXH@_E@", XXDEMANGLE_MODE_MSVC);
+    raw("?q@@YAXP6AXH@_E@Zjunk", XXDEMANGLE_MODE_MSVC);
     raw("?f@@YAXPAY99H@Z", XXDEMANGLE_MODE_MSVC);
     raw("@bad$q!", XXDEMANGLE_MODE_BORLAND32);
     raw("@ns@value@", XXDEMANGLE_MODE_BORLAND32);

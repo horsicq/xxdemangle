@@ -55,6 +55,8 @@ static const name_case names[] = {
     {"?area@Shape@@UEBAHXZ", M, "Shape", "area", "int", "", NULL, "Shape__area"},
     {"?make@Shape@ns@@SAPEAV12@HN@Z", K(STATIC_MEMBER_FUNCTION), "ns::Shape", "make", "class ns::Shape *", "int; double", NULL, "ns__Shape__make"},
     {"?f@@YAXXZ", F, "", "f", "void", "", NULL, "f"},
+    {"?q@@YAXP6AXH@_E@Z", F, "", "q", "void", "void (__cdecl *)(int) noexcept", NULL, "q"},
+    {"?throwing@@YAXP6AXH@Z@Z", F, "", "throwing", "void", "void (__cdecl *)(int)", NULL, "throwing"},
     {"?printf@@YAHPEBDZZ", F, "", "printf", "int", "char const *; ...", NULL, "printf"},
     {"?f@?A0x12345678@@YAXXZ", F, "`anonymous namespace'", "f", "void", "", NULL, "anon__f"},
     {"??$max@H@@YAHHH@Z", F, "", "max<int>", "int", "int; int", NULL, "max_int"},
@@ -179,6 +181,20 @@ static void check_microsoft(void)
     if (info && info->type && info->type->target) CHECK(info->type->qualifiers == XXDEMANGLE_CONST && info->type->target->qualifiers == 0 && info->type->bits == 64);
     else CHECK(!"type");
     xxdemangle_free(info);
+    {
+        const char *symbols[] = {"?throwing@@YAXP6AXH@Z@Z", "?q@@YAXP6AXH@_E@Z"};
+        size_t i;
+        for (i = 0; i < sizeof(symbols) / sizeof(symbols[0]); ++i) {
+            info = take(symbols[i]);
+            if (info && info->parameter_count == 1 && info->parameters[0]->target) {
+                const xxdemangle_type *pointer = info->parameters[0], *function = pointer->target;
+                CHECK(pointer->kind == XXDEMANGLE_TYPE_POINTER && function->kind == XXDEMANGLE_TYPE_FUNCTION);
+                CHECK(function->is_noexcept == (int)i && function->parameter_count == 1 && function->parameters_complete);
+                CHECK(function->parameters[0]->kind == XXDEMANGLE_TYPE_INTEGER && function->parameters[0]->bits == 32);
+            } else CHECK(!"function pointer parameter");
+            xxdemangle_free(info);
+        }
+    }
 }
 
 static void check_itanium(void)
