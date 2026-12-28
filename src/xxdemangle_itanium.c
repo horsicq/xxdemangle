@@ -354,6 +354,8 @@ static const char *it_component(it_context *c, const char *prefix, int *sub, int
     if (c->p == c->end) return NULL;
     *sub = 0;
     *no_return = 0;
+    /* GCC's internal-linkage marker prefixes a component, not a substitution. */
+    if (it_char(c, 'L') && (c->p == c->end || *c->p == 'S')) return NULL;
     if (xxd_digit(*c->p)) return it_source(c);
     if (*c->p == 'S') {
         it_type *type = it_substitution(c);

@@ -15,6 +15,13 @@ if(NOT status STREQUAL "0" OR NOT output MATCHES "Usage:" OR NOT error STREQUAL 
     message(FATAL_ERROR "CLI help should succeed and print usage to stdout")
 endif()
 
+execute_process(COMMAND "${CLI}" _ZL1fi _ZN1NL1fEi _ZGVZN1NL1fEiE1x _ZL _ZLL1fi _ZLSt1fi
+    OUTPUT_VARIABLE output ERROR_VARIABLE error RESULT_VARIABLE status)
+if(NOT status STREQUAL "0" OR NOT error STREQUAL "" OR NOT output STREQUAL
+   "f(int)\nN::f(int)\nguard variable for N::f(int)::x\n_ZL\n_ZLL1fi\n_ZLSt1fi\n")
+    message(FATAL_ERROR "CLI should demangle internal-linkage names and preserve malformed names")
+endif()
+
 if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" AND EXISTS "/dev/full")
     execute_process(COMMAND "${CLI}" _Z3foov OUTPUT_FILE /dev/full RESULT_VARIABLE status)
     if(NOT status STREQUAL "1")
