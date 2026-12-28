@@ -351,6 +351,14 @@ XXDEMANGLE_API const char *xxdemangle_call_name(xxdemangle_call call); /* "__cde
  * Sizes and statuses as in xxdemangle_demangle. */
 XXDEMANGLE_API xxdemangle_status xxdemangle_identifier(const xxdemangle_info *info, unsigned options, char *output, size_t capacity, size_t *required_size);
 
+/* Demangled text (not a mangled name) as a program writes it: the arguments
+ * that are the standard library's own defaults, its inline namespaces and
+ * Microsoft's "class" and "struct" go, std::basic_string<char> is std::string.
+ * Two types never get one text, but for the libraries' own versions of one
+ * (std::__cxx11, std::__1). Text that is not understood is copied unchanged.
+ * Sizes and statuses as in xxdemangle_demangle, never UNRECOGNIZED. */
+XXDEMANGLE_API xxdemangle_status xxdemangle_short_name(const char *text, char *output, size_t capacity, size_t *required_size);
+
 #ifdef __cplusplus
 }
 #endif

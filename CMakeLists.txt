@@ -36,6 +36,7 @@ set(XXDEMANGLE_SOURCES
     src/xxdemangle_info_msvc.c
     src/xxdemangle_info_itanium.c
     src/xxdemangle_identifier.c
+    src/xxdemangle_short.c
 )
 
 function(xxdemangle_configure_target target)
@@ -87,7 +88,7 @@ endif()
 
 if(XXDEMANGLE_BUILD_TESTS AND IS_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/tests")
     enable_testing()
-    foreach(_suite api legacy itanium microsoft languages robustness info)
+    foreach(_suite api legacy itanium microsoft languages robustness info short)
         add_executable(xxdemangle_test_${_suite} tests/test_${_suite}.c)
         target_link_libraries(xxdemangle_test_${_suite} PRIVATE xxdemangle::xxdemangle)
         add_test(NAME xxdemangle_${_suite} COMMAND xxdemangle_test_${_suite})
