@@ -23,6 +23,7 @@ typedef enum it_kind {
 
 typedef struct it_type {
     it_kind kind;
+    unsigned qualifiers; /* r/V/K flags; zero for a vendor U qualifier. */
     const char *text;
     struct it_type *child;
     struct it_type *owner;
@@ -356,13 +357,15 @@ static const char *it_component(it_context *c, const char *prefix, int *sub, int
     *no_return = 0;
     /* GCC's internal-linkage marker prefixes a component, not a substitution. */
     if (it_char(c, 'L') && (c->p == c->end || *c->p == 'S')) return NULL;
-    if (xxd_digit(*c->p)) return it_source(c);
+    if (xxd_digit(*c->p)) return xxd_itanium_source_name(it_source(c));
     if (*c->p == 'S') {
         it_type *type = it_substitution(c);
         *sub = 1;
         return type ? it_render(c, type, "") : NULL;
     }
-    if (c->end - c->p >= 2 && ((*c->p == 'C' && c->p[1] >= '1' && c->p[1] <= '3') || (*c->p == 'D' && c->p[1] >= '0' && c->p[1] <= '2'))) {
+    if (c->end - c->p >= 2 &&
+        ((*c->p == 'C' && ((c->p[1] >= '1' && c->p[1] <= '3') || c->p[1] == '5')) ||
+         (*c->p == 'D' && ((c->p[1] >= '0' && c->p[1] <= '2') || c->p[1] == '5')))) {
         int destructor = *c->p == 'D';
         const char *name;
         if (!prefix || !*prefix) return NULL;
@@ -514,7 +517,7 @@ fail:
 
 static int it_end_of_parameters(const it_context *c, char terminator)
 {
-    if (c->p == c->end || *c->p == terminator || *c->p == '@') return 1;
+    if (c->p == c->end || *c->p == terminator || *c->p == '@' || *c->p == '.') return 1;
     return terminator == 'E' && c->end - c->p >= 2 && (*c->p == 'R' || *c->p == 'O') && c->p[1] == 'E';
 }
 
@@ -554,7 +557,7 @@ static it_type *it_qualified_type(it_context *c)
         "", "const", "volatile", "const volatile", "restrict", "const restrict", "volatile restrict", "const volatile restrict"};
     unsigned flags = 0;
     int no_throw;
-    it_type *child;
+    it_type *child, *qualified;
     if (it_char(c, 'r')) flags |= XXDEMANGLE_RESTRICT;
     if (it_char(c, 'V')) flags |= XXDEMANGLE_VOLATILE;
     if (it_char(c, 'K')) flags |= XXDEMANGLE_CONST;
@@ -575,7 +578,11 @@ static it_type *it_qualified_type(it_context *c)
     }
     if (no_throw || !flags) return NULL;
     child = it_parse_type(c);
-    return child ? it_node(c, IT_QUAL, qualifiers[flags], child) : NULL;
+    if (!child) return NULL;
+    if (!(flags & XXDEMANGLE_RESTRICT) && (child->kind == IT_REF || child->kind == IT_RREF)) return child;
+    qualified = it_node(c, IT_QUAL, qualifiers[flags], child);
+    if (qualified) qualified->qualifiers = flags;
+    return qualified;
 }
 
 static it_type *it_parse_type(it_context *c)
@@ -781,6 +788,31 @@ static it_type *it_find_argument_pack(it_type *type)
     return found ? found : it_find_argument_pack(type->owner);
 }
 
+static int it_is_reference(const it_type *type)
+{
+    return type && (type->kind == IT_REF || type->kind == IT_RREF);
+}
+
+/* Discard CV only when it qualifies a reference alias, not its referent.
+ * Selecting a pack element ends that binding, as in the direct pack case. */
+static it_type *it_reference_alias(it_type *type, it_type **pack, it_type **replacement)
+{
+    it_type *plain;
+    int selected = 0;
+    if (type == *pack) {
+        type = *replacement;
+        *pack = *replacement = NULL;
+    }
+    plain = type;
+    while (plain && plain->kind == IT_QUAL && plain->qualifiers && !(plain->qualifiers & XXDEMANGLE_RESTRICT)) plain = plain->child;
+    if (plain && plain == *pack) { plain = *replacement; selected = 1; }
+    if (it_is_reference(plain)) {
+        if (selected) *pack = *replacement = NULL;
+        return plain;
+    }
+    return type;
+}
+
 static const char *it_render_impl(it_context *c, it_type *type, const char *decl, it_type *argument_pack, it_type *replacement)
 {
     const char *result = NULL, *next;
@@ -789,6 +821,31 @@ static const char *it_render_impl(it_context *c, it_type *type, const char *decl
         result = it_render_impl(c, replacement, decl, NULL, NULL);
         --c->depth;
         return result;
+    }
+    if (type->kind == IT_QUAL) {
+        it_type *pack = argument_pack, *item = replacement;
+        it_type *plain = it_reference_alias(type, &pack, &item);
+        if (plain != type) {
+            result = it_render_impl(c, plain, decl, pack, item);
+            --c->depth;
+            return result;
+        }
+    }
+    /* Pack selection can introduce CV-qualified references after parsing.
+     * Collapse on a local copy, keeping shared substitutions intact. */
+    if (it_is_reference(type)) {
+        it_type reference = *type;
+        it_type *pack = argument_pack, *item = replacement;
+        reference.child = it_reference_alias(reference.child, &pack, &item);
+        while (it_is_reference(reference.child)) {
+            if (reference.child->kind == IT_REF) reference.kind = IT_REF;
+            reference.child = it_reference_alias(reference.child->child, &pack, &item);
+        }
+        if (reference.child != type->child || reference.kind != type->kind || pack != argument_pack) {
+            result = it_render_impl(c, &reference, decl, pack, item);
+            --c->depth;
+            return result;
+        }
     }
     switch (type->kind) {
         case IT_TEXT:
@@ -942,7 +999,7 @@ static const char *it_encoding(it_context *c)
         const char *return_type = NULL, *parameters;
         if (!it_parse_name(c, &name, 1)) goto done;
         result = name.text;
-        if (c->p == c->end || *c->p == 'E' || *c->p == '@') goto done;
+        if (c->p == c->end || *c->p == 'E' || *c->p == '@' || *c->p == '.') goto done;
         if (name.templated && !name.no_return) {
             it_type *type = it_parse_type(c);
             const char *encoded_return = type ? it_render(c, type, "") : NULL;
@@ -989,6 +1046,12 @@ char *xxd_itanium(const char *symbol, xxdemangle_mode mode)
         if (!bytes) parsed = NULL;
         else parsed = it_join(&c, fastcall ? "__fastcall " : "__stdcall ", parsed, "");
     } else if (parsed && fastcall) parsed = it_join(&c, "__fastcall ", parsed, "");
+    if (parsed && !c.failed && c.p < c.end && *c.p == '.') {
+        /* Like the structured API, retain the complete opaque clone suffix. */
+        parsed = it_join(&c, parsed, " [clone ", c.p);
+        parsed = it_join(&c, parsed, "]", "");
+        c.p = c.end;
+    }
     if (parsed && !c.failed && c.p == c.end) result = xxd_strdup(parsed);
     block = c.blocks;
     while (block) {

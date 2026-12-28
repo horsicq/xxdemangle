@@ -22,6 +22,13 @@ if(NOT status STREQUAL "0" OR NOT error STREQUAL "" OR NOT output STREQUAL
     message(FATAL_ERROR "CLI should demangle internal-linkage names and preserve malformed names")
 endif()
 
+execute_process(COMMAND "${CLI}" _ZN3VecIiEC5Ev _ZN3VecIiED5Ev _ZN3FooC6Ev _ZN3FooD6Ev
+    OUTPUT_VARIABLE output ERROR_VARIABLE error RESULT_VARIABLE status)
+if(NOT status STREQUAL "0" OR NOT error STREQUAL "" OR NOT output STREQUAL
+   "Vec<int>::Vec()\nVec<int>::~Vec()\n_ZN3FooC6Ev\n_ZN3FooD6Ev\n")
+    message(FATAL_ERROR "CLI should demangle C5/D5 aliases and preserve unknown variants")
+endif()
+
 if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" AND EXISTS "/dev/full")
     execute_process(COMMAND "${CLI}" _Z3foov OUTPUT_FILE /dev/full RESULT_VARIABLE status)
     if(NOT status STREQUAL "1")

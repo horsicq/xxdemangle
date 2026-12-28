@@ -41,6 +41,14 @@ void xxd_dispose(xxd_buffer *buffer);
 int xxd_starts(const char *text, const char *prefix);
 int xxd_digit(char ch);
 int xxd_alpha(char ch);
+/* GCC has used underscore, dot and dollar separators in this internal marker. */
+static inline const char *xxd_itanium_source_name(const char *text)
+{
+    if (text && xxd_starts(text, "_GLOBAL_") &&
+        (text[8] == '_' || text[8] == '.' || text[8] == '$') && text[9] == 'N')
+        return "(anonymous namespace)";
+    return text;
+}
 /* Read a decimal length without overflow; reject zero and out-of-bounds lengths. */
 int xxd_length(const char **cursor, const char *end, size_t *value);
 

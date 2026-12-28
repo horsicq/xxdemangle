@@ -14,6 +14,8 @@
 #else
 #define XXDEMANGLE_API __declspec(dllimport)
 #endif
+#elif !defined(XXDEMANGLE_STATIC) && (defined(__GNUC__) || defined(__clang__))
+#define XXDEMANGLE_API __attribute__((visibility("default")))
 #else
 #define XXDEMANGLE_API
 #endif
@@ -339,7 +341,7 @@ XXDEMANGLE_API const char *xxdemangle_variant_name(xxdemangle_variant variant);
 XXDEMANGLE_API const char *xxdemangle_call_name(xxdemangle_call call); /* "__cdecl"; "" when not stated. */
 
 /* Options of xxdemangle_identifier. */
-#define XXDEMANGLE_IDENTIFIER_PARAMETERS 1u /* Append the parameter types: tells overloads apart. */
+#define XXDEMANGLE_IDENTIFIER_PARAMETERS 1u /* Append readable parameter types for overloads. */
 #define XXDEMANGLE_IDENTIFIER_HASH 2u       /* Append a hash of the mangled name. */
 
 /* Longest identifier written, excluding the terminating NUL. A longer one is
@@ -347,7 +349,9 @@ XXDEMANGLE_API const char *xxdemangle_call_name(xxdemangle_call call); /* "__cde
 #define XXDEMANGLE_MAX_IDENTIFIER 200u
 
 /* A C identifier such as Shape__area, Shape__ctor, Shape__operator_add. ASCII
- * only, never a C keyword. Overloads share one unless an option is given.
+ * only, never a C keyword. Function types in parameters retain declarator
+ * groups and nested argument boundaries. HASH adds a discriminator, but readable
+ * identifiers are not guaranteed globally unique.
  * Sizes and statuses as in xxdemangle_demangle. */
 XXDEMANGLE_API xxdemangle_status xxdemangle_identifier(const xxdemangle_info *info, unsigned options, char *output, size_t capacity, size_t *required_size);
 

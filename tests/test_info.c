@@ -5,6 +5,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "itanium_namespace_cases.h"
+#include "itanium_clone_cases.h"
 
 static int failures;
 #define CHECK(expr) do { if (!(expr)) { fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #expr); ++failures; } } while (0)
@@ -197,6 +199,75 @@ static void check_microsoft(void)
     }
 }
 
+static void check_itanium_variants(void)
+{
+    static const struct {
+        const char *code;
+        xxdemangle_variant variant;
+    } cases[] = {
+        {"C1", XXDEMANGLE_VARIANT_COMPLETE}, {"C2", XXDEMANGLE_VARIANT_BASE},
+        {"C3", XXDEMANGLE_VARIANT_ALLOCATING}, {"C4", XXDEMANGLE_VARIANT_UNIFIED},
+        {"C5", XXDEMANGLE_VARIANT_COMDAT}, {"D0", XXDEMANGLE_VARIANT_DELETING},
+        {"D1", XXDEMANGLE_VARIANT_COMPLETE}, {"D2", XXDEMANGLE_VARIANT_BASE},
+        {"D4", XXDEMANGLE_VARIANT_UNIFIED}, {"D5", XXDEMANGLE_VARIANT_COMDAT}
+    };
+    static const char *const invalid[] = {
+        "_ZN3VecIiEC0Ev", "_ZN3VecIiEC6Ev", "_ZN3VecIiED6Ev",
+        "_ZC5v", "_ZD5v", "_ZNC5Ev", "_ZND5Ev", "_ZN3VecIiEC5", "_ZN3VecIiED5"
+    };
+    size_t i;
+    for (i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        char symbol[32];
+        int destructor = cases[i].code[0] == 'D';
+        xxdemangle_info *info;
+        snprintf(symbol, sizeof(symbol), "_ZN3VecIiE%sEv", cases[i].code);
+        info = take(symbol);
+        if (info) {
+            CHECK(info->kind == (destructor ? K(DESTRUCTOR) : K(CONSTRUCTOR)));
+            CHECK(info->variant == cases[i].variant && same(info->scope, "Vec<int>"));
+            CHECK(same(info->name, destructor ? "~Vec" : "Vec"));
+            CHECK(same(info->qualified_name, destructor ? "Vec<int>::~Vec" : "Vec<int>::Vec"));
+            CHECK(!info->result && info->has_parameters && info->parameters_complete && info->parameter_count == 0);
+        }
+        xxdemangle_free(info);
+    }
+    for (i = 0; i < sizeof(invalid) / sizeof(invalid[0]); ++i) {
+        xxdemangle_info *info = NULL;
+        CHECK(xxdemangle_info_alloc(invalid[i], XXDEMANGLE_MODE_GNU_V3, &info) == XXDEMANGLE_STATUS_UNRECOGNIZED && !info);
+        xxdemangle_free(info);
+    }
+}
+
+static void check_itanium_clones(void)
+{
+    size_t i;
+    unsigned automatic;
+    for (i = 0; i < sizeof(clone_cases) / sizeof(clone_cases[0]); ++i) {
+        for (automatic = 0; automatic < 2; ++automatic) {
+            xxdemangle_info *info = NULL;
+            xxdemangle_mode mode = automatic ? XXDEMANGLE_MODE_AUTO : clone_cases[i].mode;
+            xxdemangle_status status = xxdemangle_info_alloc(clone_cases[i].symbol, mode, &info);
+            if (status != XXDEMANGLE_STATUS_OK || !info || !same(info->suffix, clone_cases[i].suffix) || !same(info->name, clone_cases[i].name))
+                fprintf(stderr, "%s (%s): status %d, name '%s', suffix '%s'\n", clone_cases[i].symbol, xxdemangle_mode_name(mode), status,
+                        info ? info->name : "(null)", info ? info->suffix : "(null)");
+            CHECK(status == XXDEMANGLE_STATUS_OK);
+            CHECK(info != NULL);
+            if (info) {
+                CHECK(same(info->suffix, clone_cases[i].suffix));
+                CHECK(same(info->name, clone_cases[i].name));
+            }
+            xxdemangle_free(info);
+        }
+    }
+    for (i = 0; i < sizeof(invalid_clone_cases) / sizeof(invalid_clone_cases[0]); ++i) {
+        for (automatic = 0; automatic < 2; ++automatic) {
+            xxdemangle_info *info = NULL;
+            CHECK(xxdemangle_info_alloc(invalid_clone_cases[i], automatic ? XXDEMANGLE_MODE_AUTO : XXDEMANGLE_MODE_GNU_V3, &info) == XXDEMANGLE_STATUS_UNRECOGNIZED && !info);
+            xxdemangle_free(info);
+        }
+    }
+}
+
 static void check_itanium(void)
 {
     static const char *const invalid_parameters[] = {"_Z3foovi", "_Z3fooiv", "_Z3foozi", "_Z3foozz", "_Z1fPFvziE", "_Z1fPFvviE"};
@@ -206,6 +277,28 @@ static void check_itanium(void)
         CHECK(info->scheme == XXDEMANGLE_SCHEME_ITANIUM && info->access == XXDEMANGLE_ACCESS_NOT_STATED && info->is_virtual == XXDEMANGLE_NOT_STATED);
         CHECK(info->has_this == XXDEMANGLE_NOT_STATED && info->scope_kind == XXDEMANGLE_SCOPE_NOT_STATED && !info->result);
     }
+    xxdemangle_free(info);
+    for (i = 0; i < sizeof(namespace_cases) / sizeof(namespace_cases[0]); ++i) {
+        size_t part;
+        char expected[128];
+        const namespace_case *c = &namespace_cases[i];
+        info = take(c->symbol);
+        if (!info) continue;
+        snprintf(expected, sizeof(expected), "%s::f", c->scope);
+        if (!same(info->scope, c->scope) || !same(info->qualified_name, expected)) {
+            fprintf(stderr, "%s: scope %s qualified %s expected %s\n", c->symbol, info->scope, info->qualified_name, expected);
+            ++failures;
+        }
+        CHECK(same(info->name, "f") && info->has_parameters && info->parameters_complete && info->parameter_count == 0);
+        for (part = 0; part < info->part_count; ++part)
+            if (same(info->parts[part].text, "(anonymous namespace)")) CHECK(info->parts[part].kind == XXDEMANGLE_SCOPE_NAMESPACE);
+        xxdemangle_free(info);
+    }
+    info = take("_Z1fB12_GLOBAL__N_1v");
+    if (info) CHECK(same(info->name, "f[abi:_GLOBAL__N_1]"));
+    xxdemangle_free(info);
+    info = take("_Z1fu12_GLOBAL__N_1");
+    if (info) CHECK(same(list(info), "_GLOBAL__N_1"));
     xxdemangle_free(info);
     info = take("_ZNKO5Shape4areaEv");
     if (info) CHECK(info->has_this == XXDEMANGLE_YES && info->qualifiers == XXDEMANGLE_CONST && info->ref_qualifier == XXDEMANGLE_REF_RVALUE);
@@ -233,6 +326,16 @@ static void check_itanium(void)
     xxdemangle_free(info);
     info = take("_Z1fPFvizE");
     if (info) CHECK(info->parameters_complete && !info->is_variadic && same(list(info), "void (*)(int, ...)"));
+    xxdemangle_free(info);
+    info = take("_Z1iIJRiRKiiEEvDpOT_");
+    if (info) {
+        CHECK(info->parameters_complete && info->parameter_count == 3 && same(list(info), "int&; int const&; int&&"));
+        if (info->parameter_count == 3) {
+            CHECK(info->parameters[0]->kind == XXDEMANGLE_TYPE_REFERENCE);
+            CHECK(info->parameters[1]->kind == XXDEMANGLE_TYPE_REFERENCE);
+            CHECK(info->parameters[2]->kind == XXDEMANGLE_TYPE_RVALUE_REFERENCE);
+        }
+    }
     xxdemangle_free(info);
     for (i = 0; i < sizeof(invalid_parameters) / sizeof(invalid_parameters[0]); ++i) {
         CHECK(xxdemangle_info_alloc(invalid_parameters[i], XXDEMANGLE_MODE_AUTO, &info) == XXDEMANGLE_STATUS_UNRECOGNIZED && !info);
@@ -421,6 +524,45 @@ static void check_identifiers(void)
     xxdemangle_free(info);
 }
 
+static void check_local_identifiers(void)
+{
+    static const struct {
+        const char *symbol, *scope, *identifier;
+        size_t parts;
+    } cases[] = {
+        {"_ZZ1fvE1x", "f()", "f__x", 2},
+        {"_ZZN1X1fEiE1x", "X::f(int)", "X__f__x", 3},
+        {"_ZZN1Y1fEiE1x", "Y::f(int)", "Y__f__x", 3},
+        {"_ZZN1X1N1fEiE1x", "X::N::f(int)", "X__N__f__x", 4},
+        {"_ZZNK1X1C1fEvE1x", "X::C::f() const", "X__C__f__x", 4},
+        {"_ZZN1X1CclEiE1x", "X::C::operator()(int)", "X__C__operator_call__x", 4},
+        {"_ZZN1X1CC1EvE1x", "X::C::C()", "X__C__C__x", 4},
+        {"_ZZN1X1CD1EvE1x", "X::C::~C()", "X__C__dtor_C__x", 4},
+        {"_ZZN1X3BoxIiE1fEvE1x", "X::Box<int>::f()", "X__Box_int__f__x", 4},
+        {"_ZZN1X1tIiEEiT_E1x", "X::t<int>(int)", "X__t__x", 3},
+        {"_ZZN12_GLOBAL__N_11fEvE1x", "(anonymous namespace)::f()", "anon__f__x", 3},
+        {"_ZZZN1X5localEvEN1L1fEvE1x", "X::local()::L::f()", "X__local__L__f__x", 5}
+    };
+    static const unsigned flags[] = {0, XXDEMANGLE_IDENTIFIER_PARAMETERS};
+    size_t i, j;
+    for (i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        xxdemangle_info *info = take(cases[i].symbol);
+        char identifier[XXDEMANGLE_MAX_IDENTIFIER + 1];
+        if (!info) continue;
+        CHECK(info->kind == XXDEMANGLE_SYMBOL_LOCAL_STATIC && info->is_local && !info->has_parameters);
+        CHECK(same(info->scope, cases[i].scope) && same(info->name, "x"));
+        CHECK(info->part_count == cases[i].parts && info->scope_kind == XXDEMANGLE_SCOPE_FUNCTION);
+        for (j = 0; j < sizeof(flags) / sizeof(flags[0]); ++j) {
+            CHECK(xxdemangle_identifier(info, flags[j], identifier, sizeof(identifier), NULL) == XXDEMANGLE_STATUS_OK);
+            if (strcmp(identifier, cases[i].identifier)) {
+                fprintf(stderr, "%s (flags %u): identifier %s, expected %s\n", cases[i].symbol, flags[j], identifier, cases[i].identifier);
+                ++failures;
+            }
+        }
+        xxdemangle_free(info);
+    }
+}
+
 /* Any answer is fine here, as long as it comes soon and is consistent. */
 static void survive(const char *symbol)
 {
@@ -512,10 +654,13 @@ int main(void)
 {
     check_names();
     check_microsoft();
+    check_itanium_variants();
+    check_itanium_clones();
     check_itanium();
     check_types();
     check_arguments();
     check_identifiers();
+    check_local_identifiers();
     check_damaged();
     check_kind_names();
     return failures != 0;

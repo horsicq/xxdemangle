@@ -4,6 +4,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "itanium_namespace_cases.h"
+#include "itanium_clone_cases.h"
 
 typedef struct test_case {
     const char *symbol;
@@ -49,9 +51,26 @@ static const test_case valid[] = {
     GNU("_ZNO3Foo3barEv", "Foo::bar() &&"),
     GNU("_ZN3FooC1Ev", "Foo::Foo()"),
     GNU("_ZN3FooC2Ei", "Foo::Foo(int)"),
+    GNU("_ZN3FooC3Ev", "Foo::Foo()"),
+    GNU("_ZN3FooC5Ei", "Foo::Foo(int)"),
     GNU("_ZN3FooD0Ev", "Foo::~Foo()"),
+    GNU("_ZN3FooD1Ev", "Foo::~Foo()"),
+    GNU("_ZN3FooD2Ev", "Foo::~Foo()"),
+    GNU("_ZN3FooD5Ev", "Foo::~Foo()"),
+    GNU("_ZN12_GLOBAL__N_14TestC1Ev", "(anonymous namespace)::Test::Test()"),
+    GNU("_ZN12_GLOBAL__N_14TestD1Ev", "(anonymous namespace)::Test::~Test()"),
+    GNU("_ZTIN12_GLOBAL__N_14TestE", "typeinfo for (anonymous namespace)::Test"),
+    GNU("_ZN12_GLOBAL__N_11fENS_4TestE", "(anonymous namespace)::f((anonymous namespace)::Test)"),
+    GNU("_Z1fB12_GLOBAL__N_1v", "f[abi:_GLOBAL__N_1]()"),
+    GNU("_Z1fu12_GLOBAL__N_1", "f(_GLOBAL__N_1)"),
     GNU("_ZN3BoxIiEC1Ev", "Box<int>::Box()"),
     GNU("_ZN3BoxIiED1Ev", "Box<int>::~Box()"),
+    GNU("_ZN3VecIiEC5Ev", "Vec<int>::Vec()"),
+    GNU("_ZN3VecIiED5Ev", "Vec<int>::~Vec()"),
+    GNU("_ZN2ns3VecIiEC5ERKS1_", "ns::Vec<int>::Vec(ns::Vec<int> const&)"),
+    GNU("_ZN2ns3VecIiED5Ev", "ns::Vec<int>::~Vec()"),
+    {"_ZN3VecIiEC5Ev", "Vec<int>::Vec()", XXDEMANGLE_MODE_AUTO},
+    {"_ZN3VecIiED5Ev", "Vec<int>::~Vec()", XXDEMANGLE_MODE_AUTO},
     GNU("_ZNK3FoocvbEv", "Foo::operator bool() const"),
     GNU("_ZN3FooplEi", "Foo::operator+(int)"),
     GNU("_ZN3FooclEi", "Foo::operator()(int)"),
@@ -69,6 +88,18 @@ static const test_case valid[] = {
     GNU("_Z3fooILx42EEvv", "void foo<42ll>()"),
     GNU("_Z3fooIJidEEvDpT_", "void foo<int, double>(int, double)"),
     GNU("_Z3fooIJicEEvDpRKT_", "void foo<int, char>(int const&, char const&)"),
+    /* Forwarding packs: collapse each selected type without changing shared substitutions. */
+    GNU("_Z1iIJRiRKiiEEvDpOT_", "void i<int&, int const&, int>(int&, int const&, int&&)"),
+    GNU("_Z1iIJOiOKiRiRS1_iS1_EEvDpOT_", "void i<int&&, int const&&, int&, int const&, int, int const>(int&&, int const&&, int&, int const&, int&&, int const&&)"),
+    GNU("_Z1lIJRiOiRKiOS2_iS2_EEvDpRT_", "void l<int&, int&&, int const&, int const&&, int, int const>(int&, int&, int const&, int const&, int&, int const&)"),
+    GNU("_Z1iIJRA3_iOS0_RFvdEOS3_RPiEEvDpOT_", "void i<int (&) [3], int (&&) [3], void (&)(double), void (&&)(double), int*&>(int (&) [3], int (&&) [3], void (&)(double), void (&&)(double), int*&)"),
+    GNU("_Z1rIJRiRKiiEEvDpOT_S5_", "void r<int&, int const&, int>(int&, int const&, int&&, int&, int const&, int&&)"),
+    GNU("_Z1iIJEEvDpOT_", "void i<>()"),
+    GNU("_Z1pIJiKiEEvDpPT_", "void p<int, int const>(int*, int const*)"),
+    GNU("_Z1sIRiEvOT_", "void s<int&>(int&)"),
+    GNU("_Z1sIOiEvOT_", "void s<int&&>(int&&)"),
+    GNU("_Z1sIRKiEvOT_", "void s<int const&>(int const&)"),
+    GNU("_Z1sIOKiEvOT_", "void s<int const&&>(int const&&)"),
     GNU("_Z3fooIJEEvDpT_", "void foo<>()"),
     GNU("_Z1hIJEEviDpRKT_", "void h<>(int)"),
     GNU("_Z1hIJEEvDpRKT_i", "void h<>(int)"),
@@ -115,9 +146,12 @@ static const test_case valid[] = {
     GNU("__Z3foov", "foo()"),
     {"__Z3foov", "foo()", XXDEMANGLE_MODE_GCC_MAC},
     {"_Z3fooi@4", "__stdcall foo(int)", XXDEMANGLE_MODE_GCC_WIN},
+    {"_Z1fi@4.cold", "__stdcall f(int) [clone .cold]", XXDEMANGLE_MODE_GCC_WIN},
     {"@_Z3fooi@4", "__fastcall foo(int)", XXDEMANGLE_MODE_GCC_WIN},
     {"@_Z3fooi", "__fastcall foo(int)", XXDEMANGLE_MODE_GCC_WIN},
     {"_Z3foov", "foo()", XXDEMANGLE_MODE_BORLAND64},
+    {"_Z1fi.cold", "f(int) [clone .cold]", XXDEMANGLE_MODE_BORLAND64},
+    {"_Z1fi.cold", "f(int) [clone .cold]", XXDEMANGLE_MODE_JAVA},
     {"_ZN4java4lang6String6lengthEv", "java.lang.String.length()", XXDEMANGLE_MODE_JAVA},
     {"_Z3fooP6JArrayIiE", "foo(int[])", XXDEMANGLE_MODE_JAVA},
     {"_Z3fooP6JArrayIP6JArrayIiEE", "foo(int[][])", XXDEMANGLE_MODE_JAVA},
@@ -131,6 +165,10 @@ static const char *const invalid[] = {
     "plain_symbol", "_Z", "_Z0", "_Z99999999999999999999foo", "_Z3foovgarbage",
     "_Z3fooS_", "_Z3fooS9_", "_Z3fooT_", "_Z3fooP", "_Z3fooPA3i",
     "_ZN3Foo3barv", "_ZN3FooC0Ev", "_ZN3FooD3Ev", "_Z3foovi",
+    "_ZN3FooC6Ev", "_ZN3FooD6Ev", "_ZN3FooC9Ev", "_ZN3FooD9Ev",
+    "_ZC5v", "_ZD5v", "_ZNC5Ev", "_ZND5Ev",
+    "_ZN3VecIiEC5", "_ZN3VecIiED5", "_ZN3VecIiEC5v", "_ZN3VecIiED5v",
+    "_ZN3VecIiEC5Evjunk", "_ZN3VecIiED5Evjunk", "_ZN3VecIiEC5Evi", "_ZN3VecIiED5Evi",
     "_Z3fooiv", "_Z3foozi", "_Z3foozz", "_Z1fPFvziE", "_Z1fPFvviE",
     "_Z3fooIiEvT9_", "_Z3fooILb2EEvv", "_Z3fooILd0000000000000000EEvv",
     "_Z3fooIXplLi1ELi2EEEvv", "_ZZ3foovE3bar__12", "_ZThn8N3Foo3barEv",
@@ -164,6 +202,20 @@ int main(void)
     char deeply_nested[1024];
     for (i = 0; i < sizeof(valid) / sizeof(valid[0]); ++i)
         failures += check(valid[i].symbol, valid[i].expected, valid[i].mode, XXDEMANGLE_STATUS_OK);
+    for (i = 0; i < sizeof(clone_cases) / sizeof(clone_cases[0]); ++i) {
+        failures += check(clone_cases[i].symbol, clone_cases[i].text, clone_cases[i].mode, XXDEMANGLE_STATUS_OK);
+        failures += check(clone_cases[i].symbol, clone_cases[i].text, XXDEMANGLE_MODE_AUTO, XXDEMANGLE_STATUS_OK);
+    }
+    for (i = 0; i < sizeof(invalid_clone_cases) / sizeof(invalid_clone_cases[0]); ++i) {
+        failures += check(invalid_clone_cases[i], invalid_clone_cases[i], XXDEMANGLE_MODE_GNU_V3, XXDEMANGLE_STATUS_UNRECOGNIZED);
+        failures += check(invalid_clone_cases[i], invalid_clone_cases[i], XXDEMANGLE_MODE_AUTO, XXDEMANGLE_STATUS_UNRECOGNIZED);
+    }
+    for (i = 0; i < sizeof(namespace_cases) / sizeof(namespace_cases[0]); ++i) {
+        char expected[128];
+        snprintf(expected, sizeof(expected), "%s::f()", namespace_cases[i].scope);
+        failures += check(namespace_cases[i].symbol, expected, XXDEMANGLE_MODE_GNU_V3, XXDEMANGLE_STATUS_OK);
+        failures += check(namespace_cases[i].symbol, expected, XXDEMANGLE_MODE_AUTO, XXDEMANGLE_STATUS_OK);
+    }
     for (i = 0; i < sizeof(invalid) / sizeof(invalid[0]); ++i)
         failures += check(invalid[i], invalid[i], XXDEMANGLE_MODE_GNU_V3, XXDEMANGLE_STATUS_UNRECOGNIZED);
     for (i = 0; i < sizeof(invalid_java) / sizeof(invalid_java[0]); ++i)

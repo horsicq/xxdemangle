@@ -40,7 +40,7 @@ static void id_gap(id_buffer *b, size_t start)
 }
 
 /* Any C++ text as identifier characters: "QList<int *>" gives QList_int_ptr. */
-static void id_put_text(id_buffer *b, const char *text)
+static void id_put_text_mode(id_buffer *b, const char *text, int declarator)
 {
     static const struct {
         const char *text, *word;
@@ -61,6 +61,7 @@ static void id_put_text(id_buffer *b, const char *text)
         const char *word = NULL;
         size_t length = 1;
         char hex[8];
+        int after_group = declarator && previous && strchr("(),<>[]", previous);
         if (id_is_word(*text) && id_is_word(previous)) {
             /* Inside a word: no replacement starts here. */
             previous = *text;
@@ -73,7 +74,14 @@ static void id_put_text(id_buffer *b, const char *text)
             length = strlen(words[i].text);
         }
         if (!word) {
-            if (*text == '*') word = "_ptr";
+            if (declarator && *text == '(') word = "_open";
+            else if (declarator && *text == ')') word = "_close";
+            else if (declarator && *text == ',') word = "_arg";
+            else if (declarator && *text == '<') word = "_lt";
+            else if (declarator && *text == '>') word = "_gt";
+            else if (declarator && *text == '[') word = "_arr";
+            else if (declarator && *text == ']') word = "_endarr";
+            else if (*text == '*') word = "_ptr";
             else if (*text == '&') word = "_ref";
             else if (*text == '-' && xxd_digit(text[1])) word = "_m";
             else if ((unsigned char)*text >= 0x80) {
@@ -82,18 +90,49 @@ static void id_put_text(id_buffer *b, const char *text)
             }
         }
         if (word) {
+            if (after_group && *word && *word != '_') id_gap(b, start);
             if (*word == '_' && word[1] != '_' && b->length > start && b->text[b->length - 1] == '_') ++word;
             else if (*word == '_' && word[1] != '_' && b->length == start) ++word;
             id_put(b, word);
         } else if (id_is_word(*text)) {
             /* The end of "ptr" and the start of the next word. */
-            if (previous == '*' || previous == '&') id_gap(b, start);
+            if (previous == '*' || previous == '&' || after_group) id_gap(b, start);
             id_put_n(b, text, 1);
         } else id_gap(b, start);
         previous = text[length - 1];
         text += length;
     }
     while (b->length > start && b->text[b->length - 1] == '_' && !id_is_word(previous)) b->text[--b->length] = 0;
+}
+
+static void id_put_text(id_buffer *b, const char *text)
+{
+    id_put_text_mode(b, text, 0);
+}
+
+static void id_put_parameter_type(id_buffer *b, const xxdemangle_type *type)
+{
+    const xxdemangle_type *inner = type;
+    unsigned depth;
+    /* Keep non-function identifiers stable. Use the complete declarator text
+     * for functions, including both pointer groups and nested argument lists. */
+    for (depth = 0; inner && depth < XXD_MAX_DEPTH; ++depth) {
+        if (inner->kind == XXDEMANGLE_TYPE_FUNCTION) {
+            id_put(b, "fn_");
+            id_put_text_mode(b, type->text, 1);
+            return;
+        }
+        switch (inner->kind) {
+            case XXDEMANGLE_TYPE_POINTER:
+            case XXDEMANGLE_TYPE_REFERENCE:
+            case XXDEMANGLE_TYPE_RVALUE_REFERENCE:
+            case XXDEMANGLE_TYPE_MEMBER_POINTER:
+            case XXDEMANGLE_TYPE_ARRAY: inner = inner->target; break;
+            default: inner = NULL; break;
+        }
+    }
+    if (inner) b->cut = 1; /* A caller-supplied cyclic or excessive type chain. */
+    else id_put_text(b, type->text);
 }
 
 static void id_put_operator(id_buffer *b, const char *text)
@@ -249,7 +288,7 @@ static void id_put_parameters(id_buffer *b, const xxdemangle_info *info)
     if (!info->parameter_count) id_put(b, "void");
     for (i = 0; i < info->parameter_count && !b->cut; ++i) {
         if (i) id_put(b, "_");
-        id_put_text(b, info->parameters[i]->text);
+        id_put_parameter_type(b, info->parameters[i]);
     }
     if (info->qualifiers & XXDEMANGLE_CONST) id_put(b, "__const");
     if (info->qualifiers & XXDEMANGLE_VOLATILE) id_put(b, "__volatile");

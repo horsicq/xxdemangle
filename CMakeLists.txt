@@ -53,7 +53,13 @@ function(xxdemangle_configure_target target)
         VERSION ${PROJECT_VERSION} SOVERSION ${PROJECT_VERSION_MAJOR})
     get_target_property(_type ${target} TYPE)
     if(_type STREQUAL "STATIC_LIBRARY")
+        get_property(_pic_set TARGET ${target} PROPERTY POSITION_INDEPENDENT_CODE SET)
+        if(NOT _pic_set)
+            set_property(TARGET ${target} PROPERTY POSITION_INDEPENDENT_CODE ON)
+        endif()
         target_compile_definitions(${target} PUBLIC XXDEMANGLE_STATIC)
+    elseif(_type STREQUAL "SHARED_LIBRARY")
+        set_target_properties(${target} PROPERTIES C_VISIBILITY_PRESET hidden)
     endif()
     if(MSVC)
         target_compile_options(${target} PRIVATE /W4)
@@ -83,19 +89,91 @@ endif()
 if(XXDEMANGLE_BUILD_CLI AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools/xxdemangle_cli.c")
     add_executable(xxdemangle_cli tools/xxdemangle_cli.c)
     target_link_libraries(xxdemangle_cli PRIVATE xxdemangle::xxdemangle)
+    get_target_property(_xxdemangle_cli_library_type xxdemangle TYPE)
+    if(_xxdemangle_top_level AND _xxdemangle_cli_library_type STREQUAL "SHARED_LIBRARY" AND
+       NOT DEFINED CMAKE_INSTALL_RPATH AND NOT CMAKE_SKIP_RPATH AND NOT CMAKE_SKIP_INSTALL_RPATH AND
+       (CMAKE_SYSTEM_NAME STREQUAL "Linux" OR APPLE))
+        set(_xxdemangle_cli_relative_dirs ON)
+        foreach(_dir CMAKE_INSTALL_BINDIR CMAKE_INSTALL_LIBDIR)
+            if(IS_ABSOLUTE "${${_dir}}" OR "${${_dir}}" MATCHES "(^|/)\\.\\.(/|$)")
+                set(_xxdemangle_cli_relative_dirs OFF)
+            endif()
+        endforeach()
+        if(_xxdemangle_cli_relative_dirs)
+            file(RELATIVE_PATH _xxdemangle_cli_libdir "${CMAKE_INSTALL_FULL_BINDIR}" "${CMAKE_INSTALL_FULL_LIBDIR}")
+            if(APPLE)
+                set_property(TARGET xxdemangle_cli PROPERTY INSTALL_RPATH "@loader_path/${_xxdemangle_cli_libdir}")
+            else()
+                set_property(TARGET xxdemangle_cli PROPERTY INSTALL_RPATH "$ORIGIN/${_xxdemangle_cli_libdir}")
+            endif()
+        endif()
+    endif()
     install(TARGETS xxdemangle_cli RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 endif()
 
 if(XXDEMANGLE_BUILD_TESTS AND IS_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/tests")
     enable_testing()
-    foreach(_suite api legacy itanium microsoft languages robustness info short)
+    foreach(_suite api legacy itanium microsoft languages robustness info reference_cv identifier short)
         add_executable(xxdemangle_test_${_suite} tests/test_${_suite}.c)
         target_link_libraries(xxdemangle_test_${_suite} PRIVATE xxdemangle::xxdemangle)
         add_test(NAME xxdemangle_${_suite} COMMAND xxdemangle_test_${_suite})
     endforeach()
+    add_test(NAME xxdemangle_static_pic COMMAND "${CMAKE_COMMAND}"
+        "-DBINARY_DIR=${CMAKE_CURRENT_BINARY_DIR}" "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
+        "-DGENERATOR=${CMAKE_GENERATOR}" "-DPLATFORM=${CMAKE_GENERATOR_PLATFORM}" "-DTOOLSET=${CMAKE_GENERATOR_TOOLSET}"
+        "-DCOMPILER=${CMAKE_C_COMPILER}" "-DTOOLCHAIN=${CMAKE_TOOLCHAIN_FILE}" "-DCONFIG=$<CONFIG>"
+        "-DCROSSCOMPILING=${CMAKE_CROSSCOMPILING}" "-DCTEST=${CMAKE_CTEST_COMMAND}"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_static_pic.cmake")
+    set_tests_properties(xxdemangle_static_pic PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE)
     if(TARGET xxdemangle_cli)
         add_test(NAME xxdemangle_cli_io COMMAND "${CMAKE_COMMAND}"
             "-DCLI=$<TARGET_FILE:xxdemangle_cli>" -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cli.cmake")
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR APPLE)
+            add_test(NAME xxdemangle_runtime_install COMMAND "${CMAKE_COMMAND}"
+                "-DBINARY_DIR=${CMAKE_CURRENT_BINARY_DIR}" "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
+                "-DGENERATOR=${CMAKE_GENERATOR}" "-DPLATFORM=${CMAKE_GENERATOR_PLATFORM}" "-DTOOLSET=${CMAKE_GENERATOR_TOOLSET}"
+                "-DCOMPILER=${CMAKE_C_COMPILER}" "-DTOOLCHAIN=${CMAKE_TOOLCHAIN_FILE}" "-DCONFIG=$<CONFIG>"
+                "-DSYSTEM=${CMAKE_SYSTEM_NAME}" "-DCROSSCOMPILING=${CMAKE_CROSSCOMPILING}"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_runtime_install.cmake")
+            set_tests_properties(xxdemangle_runtime_install PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE)
+        endif()
+    endif()
+    set(_xxdemangle_relative_install ON)
+    foreach(_dir CMAKE_INSTALL_BINDIR CMAKE_INSTALL_LIBDIR CMAKE_INSTALL_INCLUDEDIR CMAKE_INSTALL_DOCDIR)
+        if(IS_ABSOLUTE "${${_dir}}" OR "${${_dir}}" MATCHES "(^|/)\\.\\.(/|$)")
+            set(_xxdemangle_relative_install OFF)
+        endif()
+    endforeach()
+    if(_xxdemangle_relative_install)
+        add_test(NAME xxdemangle_package COMMAND "${CMAKE_COMMAND}"
+            "-DBINARY_DIR=${CMAKE_CURRENT_BINARY_DIR}" "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
+            "-DGENERATOR=${CMAKE_GENERATOR}" "-DPLATFORM=${CMAKE_GENERATOR_PLATFORM}" "-DTOOLSET=${CMAKE_GENERATOR_TOOLSET}"
+            "-DCOMPILER=${CMAKE_C_COMPILER}" "-DTOOLCHAIN=${CMAKE_TOOLCHAIN_FILE}" "-DCONFIG=$<CONFIG>"
+            "-DLIBDIR=${CMAKE_INSTALL_LIBDIR}" "-DCROSSCOMPILING=${CMAKE_CROSSCOMPILING}"
+            "-DCTEST=${CMAKE_CTEST_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_package.cmake")
+        set_tests_properties(xxdemangle_package PROPERTIES TIMEOUT 120)
+    endif()
+    if(UNIX AND CMAKE_C_COMPILER_ID MATCHES "GNU|Clang" AND CMAKE_NM)
+        foreach(_target IN LISTS _xxdemangle_targets)
+            get_target_property(_type ${_target} TYPE)
+            if(_type STREQUAL "SHARED_LIBRARY")
+                add_test(NAME xxdemangle_exports_${_target} COMMAND "${CMAKE_COMMAND}"
+                    "-DNM=${CMAKE_NM}" "-DAPPLE=${APPLE}" "-DLIBRARY=$<TARGET_FILE:${_target}>"
+                    "-DHEADER=${CMAKE_CURRENT_SOURCE_DIR}/include/xxdemangle/xxdemangle.h"
+                    -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_exports.cmake")
+            endif()
+        endforeach()
+    endif()
+    if(NOT CMAKE_CROSSCOMPILING)
+        find_package(Python3 3.6 COMPONENTS Interpreter QUIET)
+        if(Python3_Interpreter_FOUND)
+            add_test(NAME xxdemangle_installed_docs COMMAND "${Python3_EXECUTABLE}" -I
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_installed_docs.py"
+                "--source=${CMAKE_CURRENT_SOURCE_DIR}" "--work=${CMAKE_CURRENT_BINARY_DIR}/docs-test"
+                "--cmake=${CMAKE_COMMAND}" "--compiler=${CMAKE_C_COMPILER}" "--generator=${CMAKE_GENERATOR}"
+                "--config=$<CONFIG>" "--platform=${CMAKE_GENERATOR_PLATFORM}" "--toolset=${CMAKE_GENERATOR_TOOLSET}")
+            set_tests_properties(xxdemangle_installed_docs PROPERTIES TIMEOUT 120)
+        endif()
     endif()
 endif()
 
@@ -109,7 +187,10 @@ install(TARGETS ${_xxdemangle_targets} EXPORT xxdemangleTargets
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
 install(DIRECTORY include/xxdemangle DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
-install(FILES LICENSE README.md DESTINATION ${CMAKE_INSTALL_DOCDIR})
+install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DOCDIR})
+configure_file(cmake/xxdemangleInstallReadme.cmake.in
+    "${CMAKE_CURRENT_BINARY_DIR}/xxdemangleInstallReadme.cmake" @ONLY)
+install(SCRIPT "${CMAKE_CURRENT_BINARY_DIR}/xxdemangleInstallReadme.cmake")
 install(FILES docs/BUILD.md DESTINATION ${CMAKE_INSTALL_DOCDIR}/docs)
 install(EXPORT xxdemangleTargets NAMESPACE xxdemangle::
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/xxdemangle)

@@ -391,8 +391,7 @@ static ii_node *ii_source_name(ii_state *s)
 {
     const char *text = ii_source(s);
     if (!text) return NULL;
-    if (xxd_starts(text, "_GLOBAL_") && text[8] && text[9] == 'N') text = "(anonymous namespace)";
-    return ii_text(s, text);
+    return ii_text(s, xxd_itanium_source_name(text));
 }
 
 /* ---- Names ---- */
@@ -1611,9 +1610,16 @@ static ii_kind ii_collapse(ii_state *s, ii_node *node, ii_node **target)
 {
     ii_kind kind = node->kind;
     *target = ii_resolve(s, node->a);
-    while (kind != II_POINTER && *target && ii_is_reference(*target)) {
-        if ((*target)->kind == II_REFERENCE) kind = II_REFERENCE;
-        *target = ii_resolve(s, (*target)->a);
+    while (kind != II_POINTER && *target) {
+        int saved = s->pack_index;
+        ii_node *inner = *target;
+        while (inner && inner->kind == II_QUALIFIED && !(inner->number & XXDEMANGLE_RESTRICT)) inner = ii_resolve(s, inner->a);
+        if (!inner || !ii_is_reference(inner)) {
+            s->pack_index = saved;
+            break;
+        }
+        if (inner->kind == II_REFERENCE) kind = II_REFERENCE;
+        *target = ii_resolve(s, inner->a);
     }
     return kind;
 }
@@ -1930,15 +1936,25 @@ static xi_part *ii_parts(ii_state *s, ii_node *node)
                 if (!xi_step(s->a)) break;
             if (node->kind == II_NESTED) last->next = ii_parts(s, node->a);
             else {
-                /* The whole function is one component. */
+                /* Keep the enclosing scopes separate from the function. */
                 xi_part *function = NULL;
                 ii_node *name = node->a->kind == II_ENCODING ? node->a->a : node->a;
                 ii_node *meaning = s->meaning;
-                text = ii_text_of(s, node->a);
                 s->meaning = node->a->arguments;
                 if (name->kind != II_SPECIAL) function = ii_parts(s, name);
                 s->meaning = meaning;
-                last->next = ii_new_part(s, text, function ? function->pub.base : text, XXDEMANGLE_SCOPE_FUNCTION);
+                if (function && node->a->kind == II_ENCODING) {
+                    ii_node unqualified = {0}, encoding = *node->a;
+                    unqualified.kind = II_TEXT;
+                    unqualified.text = function->pub.text;
+                    encoding.a = &unqualified;
+                    function->pub.text = ii_text_of(s, &encoding);
+                    function->pub.kind = XXDEMANGLE_SCOPE_FUNCTION;
+                    last->next = function->pub.text ? function : NULL;
+                } else {
+                    text = ii_text_of(s, node->a);
+                    last->next = ii_new_part(s, text, text, XXDEMANGLE_SCOPE_FUNCTION);
+                }
             }
             if (!last->next) part = NULL;
             break;
