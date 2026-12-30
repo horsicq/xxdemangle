@@ -303,6 +303,26 @@ static void check_itanium(void)
     info = take("_ZNKO5Shape4areaEv");
     if (info) CHECK(info->has_this == XXDEMANGLE_YES && info->qualifiers == XXDEMANGLE_CONST && info->ref_qualifier == XXDEMANGLE_REF_RVALUE);
     xxdemangle_free(info);
+    info = take("_ZSt16__ostream_insertIcSt11char_traitsIcEERSt13basic_ostreamIT_T0_ES6_PKS3_x");
+    if (info) {
+        CHECK(same(info->scope, "std") && same(info->name, "__ostream_insert<char, std::char_traits<char>>"));
+        CHECK(info->is_template);
+        CHECK(info->result && info->parameters_complete && info->parameter_count == 3);
+    }
+    xxdemangle_free(info);
+    info = take("_ZNSo9_M_insertIxEERSoT_");
+    if (info) {
+        CHECK(same(info->scope, "std::ostream") && same(info->name, "_M_insert<long long>"));
+        CHECK(info->is_template);
+        CHECK(info->result && info->parameters_complete && info->parameter_count == 1);
+    }
+    xxdemangle_free(info);
+    info = take("_ZNK3VecIiE4sizeEv");
+    if (info) {
+        CHECK(same(info->scope, "Vec<int>") && same(info->name, "size"));
+        CHECK(!info->is_template);
+    }
+    xxdemangle_free(info);
     info = take("_ZThn8_N1C1fEv");
     if (info) CHECK(info->kind == K(THUNK) && info->thunk == XXDEMANGLE_THUNK_THIS && info->this_offset == -8 && same(info->qualified_name, "C::f"));
     xxdemangle_free(info);

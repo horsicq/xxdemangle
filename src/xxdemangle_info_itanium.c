@@ -2075,11 +2075,12 @@ static int ii_read_encoding(ii_state *s, xxdemangle_info *info, ii_node *node)
     xi_part *parts;
     int is_friend = 0, is_string;
     s->meaning = node->arguments;
+    /* A template can wrap the whole qualified name. Following only the right
+     * side of a scope already skips any template arguments of its owner. */
     while (leaf->kind == II_NESTED || leaf->kind == II_LOCAL || leaf->kind == II_TEMPLATE || leaf->kind == II_TAG || leaf->kind == II_FRIEND) {
         if (leaf->kind == II_TEMPLATE) info->is_template = 1;
         if (leaf->kind == II_FRIEND) is_friend = 1;
         leaf = leaf->kind == II_NESTED || leaf->kind == II_LOCAL ? leaf->b : leaf->a;
-        if (leaf->kind == II_NESTED || leaf->kind == II_LOCAL) info->is_template = 0;
     }
     parts = ii_parts(s, node->a);
     if (!parts) return 0;
