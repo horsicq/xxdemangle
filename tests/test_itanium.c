@@ -15,6 +15,15 @@ typedef struct test_case {
 
 #define GNU(symbol, output) {symbol, output, XXDEMANGLE_MODE_GNU_V3}
 static const test_case valid[] = {
+    {"_Z1fDF16_", "f(_Float16)", XXDEMANGLE_MODE_AUTO},
+    {"_Z1fDF16b", "f(std::bfloat16_t)", XXDEMANGLE_MODE_AUTO},
+    {"_ZTIDF16_", "typeinfo for _Float16", XXDEMANGLE_MODE_AUTO},
+    {"_ZTIDF32_", "typeinfo for _Float32", XXDEMANGLE_MODE_AUTO},
+    GNU("_Z1fDF16_DF32_DF64_DF128_", "f(_Float16, _Float32, _Float64, _Float128)"),
+    GNU("_Z1fDF64x", "f(_Float64x)"),
+    GNU("_Z1fDF016_", "f(_Float16)"),
+    GNU("_Z1fPDF16_S_", "f(_Float16*, _Float16*)"),
+    GNU("_ZTIDF16b", "typeinfo for std::bfloat16_t"),
     GNU("_Z3foov", "foo()"),
     GNU("_Z3fooid", "foo(int, double)"),
     GNU("_Z3fooiz", "foo(int, ...)"),
@@ -76,6 +85,11 @@ static const test_case valid[] = {
     GNU("_ZN3FooclEi", "Foo::operator()(int)"),
     GNU("_Znwmm", "operator new(unsigned long, unsigned long)"),
     GNU("_Z3fooB5cxx11v", "foo[abi:cxx11]()"),
+    {"_ZN1A3fooB5cxx11IiEES_T_", "A A::foo[abi:cxx11]<int>(int)", XXDEMANGLE_MODE_AUTO},
+    GNU("_Z3fooB5cxx11IiEvT_", "void foo[abi:cxx11]<int>(int)"),
+    GNU("_ZN1A3fooB1xB1yIdEEvT_", "void A::foo[abi:x][abi:y]<double>(double)"),
+    GNU("_ZN1AB1xIiE3fooEv", "A[abi:x]<int>::foo()"),
+    GNU("_Z3fooB5cxx11ILi1EEvv", "void foo[abi:cxx11]<1>()"),
     GNU("_Z3fooIiEvT_", "void foo<int>(int)"),
     GNU("_Z1fIdEv3BoxIiET_", "void f<double>(Box<int>, double)"),
     GNU("_Z1gIdE3BoxIiET_", "Box<int> g<double>(double)"),
@@ -162,6 +176,7 @@ static const test_case valid[] = {
 };
 
 static const char *const invalid[] = {
+    "_Z1fDF_", "_Z1fDF16", "_Z1fDF32b", "_Z1fDF16bS_", "_Z1fDF99999999999999999_",
     "plain_symbol", "_Z", "_Z0", "_Z99999999999999999999foo", "_Z3foovgarbage",
     "_Z3fooS_", "_Z3fooS9_", "_Z3fooT_", "_Z3fooP", "_Z3fooPA3i",
     "_ZN3Foo3barv", "_ZN3FooC0Ev", "_ZN3FooD3Ev", "_Z3foovi",
@@ -170,6 +185,7 @@ static const char *const invalid[] = {
     "_ZN3VecIiEC5", "_ZN3VecIiED5", "_ZN3VecIiEC5v", "_ZN3VecIiED5v",
     "_ZN3VecIiEC5Evjunk", "_ZN3VecIiED5Evjunk", "_ZN3VecIiEC5Evi", "_ZN3VecIiED5Evi",
     "_Z3fooiv", "_Z3foozi", "_Z3foozz", "_Z1fPFvziE", "_Z1fPFvviE",
+    "_Z3fooBIiEvT_", "_Z3fooB5cxx11Ii", "_Z3fooB5cxx11B99xIiEvT_",
     "_Z3fooIiEvT9_", "_Z3fooILb2EEvv", "_Z3fooILd0000000000000000EEvv",
     "_Z3fooIXplLi1ELi2EEEvv", "_ZZ3foovE3bar__12", "_ZThn8N3Foo3barEv",
     "_Z3fooPFid", "_Z3fooPDo", "_Z3fooPDoi", "_Z3fooB999x", "_Z3foov@4", "CXX$plain",

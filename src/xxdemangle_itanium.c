@@ -3,6 +3,7 @@
 /* MIT licensed. See LICENSE. An independent C implementation of the
  * Itanium families exposed by XDemangle; no platform demangler is required. */
 #include "xxdemangle_internal.h"
+#include <limits.h>
 
 #define IT_MAX_ITEMS 1024u
 #define IT_MAX_ALLOCS 32768u
@@ -210,6 +211,27 @@ static const char *it_source(it_context *c)
     return result;
 }
 
+/* DF<number>_ and DF<number>x are extended floating builtins. The
+ * bfloat16 spelling uses b in place of the trailing underscore. */
+static const char *it_sized_float(it_context *c)
+{
+    const char *digits = c->p + 2, *p = digits, *name;
+    int bits = 0;
+    while (p < c->end && xxd_digit(*p)) {
+        int digit = *p++ - '0';
+        if (bits > (INT_MAX - digit) / 10) return NULL;
+        bits = bits * 10 + digit;
+    }
+    if (p == digits || p == c->end) return NULL;
+    if (*p == 'b' && bits == 16) name = "std::bfloat16_t";
+    else if (*p == '_' || *p == 'x') {
+        while (digits + 1 < p && *digits == '0') ++digits;
+        name = it_join(c, "_Float", it_copy(c, digits, (size_t)(p - digits)), *p == 'x' ? "x" : "");
+    } else return NULL;
+    if (name) c->p = p + 1;
+    return name;
+}
+
 static const char *it_builtin(it_context *c)
 {
     const char *name = NULL;
@@ -242,6 +264,7 @@ static const char *it_builtin(it_context *c)
         ++c->p;
         return name;
     }
+    if (it_has(c, "DF")) return it_sized_float(c);
     if (it_has(c, "D")) {
         const char *code = c->p;
         if (it_has(c, "Dn")) name = "decltype(nullptr)";
@@ -476,14 +499,6 @@ static int it_parse_name(it_context *c, it_name *name, int bind_templates)
         if (!part) goto fail;
         whole = *prefix ? it_join(c, prefix, separator, part) : part;
         if (!whole) goto fail;
-        if (c->p < c->end && *c->p == 'I') {
-            const char *args;
-            if (!sub && !it_add_name_sub(c, whole)) goto fail;
-            args = it_template_args(c, bind_templates);
-            if (!args) goto fail;
-            whole = it_join(c, whole, args, "");
-            templated = 1;
-        }
         while (it_char(c, 'B')) {
             const char *tag = it_source(c);
             const char *suffix;
@@ -491,6 +506,14 @@ static int it_parse_name(it_context *c, it_name *name, int bind_templates)
             suffix = it_join(c, "[abi:", tag, "]");
             whole = it_join(c, whole, suffix, "");
             if (!whole) goto fail;
+        }
+        if (c->p < c->end && *c->p == 'I') {
+            const char *args;
+            if (!sub && !it_add_name_sub(c, whole)) goto fail;
+            args = it_template_args(c, bind_templates);
+            if (!args) goto fail;
+            whole = it_join(c, whole, args, "");
+            templated = 1;
         }
         prefix = whole;
         ++component_count;
@@ -662,7 +685,7 @@ static it_type *it_parse_type(it_context *c)
             text = it_render(c, child, "");
             if (!text) goto fail;
             if (!strcmp(text, "float") || !strcmp(text, "double") || !strcmp(text, "long double") || !strcmp(text, "__float128") || !strcmp(text, "half") ||
-                xxd_starts(text, "decimal"))
+                xxd_starts(text, "decimal") || xxd_starts(text, "_Float") || !strcmp(text, "std::bfloat16_t"))
                 goto fail;
             if (!strcmp(text, "decltype(nullptr)") && it_char(c, 'E')) value = "nullptr";
             else {

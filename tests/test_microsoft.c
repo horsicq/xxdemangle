@@ -40,6 +40,21 @@ int main(void) {
           "private: class class1 __thiscall class1::operator+(class class1 const "
           "&)");
     check("?size@Box@@QBEHXZ", XXDEMANGLE_MODE_MSVC32, "public: int __thiscall Box::size(void) const");
+    check("?Magic@?A0xDD97941@__sancov@@3_KB", XXDEMANGLE_MODE_AUTO,
+          "unsigned __int64 const __sancov::`anonymous namespace'::Magic");
+    check("??R<lambda_1>@?1??g@@YAHXZ@QEBA@XZ", XXDEMANGLE_MODE_AUTO,
+          "public: __cdecl `int __cdecl g(void)'::`2'::<lambda_1>::operator()(void) const");
+    check("?Magic@?A0xdaDAb7@@3HB", XXDEMANGLE_MODE_MSVC, "int const `anonymous namespace'::Magic");
+    check("?Magic@?A0xdadab7@@3HB", XXDEMANGLE_MODE_MSVC, "int const `anonymous namespace'::Magic");
+    check("??R<lambda_27>@?0??h@@YAXXZ@QAE@H@Z", XXDEMANGLE_MODE_MSVC32,
+          "public: __thiscall `void __cdecl h(void)'::`1'::<lambda_27>::operator()(int)");
+    check("??R<lambda_1>@?1??g@@YAHXZ@QEBAHXZ", XXDEMANGLE_MODE_MSVC,
+          "public: int __cdecl `int __cdecl g(void)'::`2'::<lambda_1>::operator()(void) const");
+    check("??RFunctor@@QEBAHXZ", XXDEMANGLE_MODE_MSVC, "public: int __cdecl Functor::operator()(void) const");
+    raw("?Magic@?A0x@@3HB", XXDEMANGLE_MODE_MSVC);
+    raw("?Magic@?A0xAbG@@3HB", XXDEMANGLE_MODE_MSVC);
+    raw("?f@Functor@@QEBA@XZ", XXDEMANGLE_MODE_MSVC);
+    raw("??R<lambda_1>@?1??g@@YAHXZ@QEBA@X", XXDEMANGLE_MODE_MSVC);
     check("??BThing@@QAEHXZ", XXDEMANGLE_MODE_MSVC32, "public: __thiscall Thing::operator int(void)");
     check("?ReadData@?$class3@H$01@@QAEXXZ", XXDEMANGLE_MODE_MSVC32,
           "public: void __thiscall class3<int, 2>::ReadData(void)");
@@ -53,6 +68,21 @@ int main(void) {
     check("?f@@YAXAEBQEAH0@Z", XXDEMANGLE_MODE_MSVC, "void __cdecl f(int * const &, int * const &)");
     check("?f@@YAXPAH0@Z", XXDEMANGLE_MODE_MSVC, "void __cdecl f(int *, int *)");
     check("?f@@YAXPAHPAHPAD1@Z", XXDEMANGLE_MODE_MSVC, "void __cdecl f(int *, int *, char *, int *)");
+    check("??0?$tuple@$$V@std@@QEAA@AEBV01@@Z", XXDEMANGLE_MODE_AUTO,
+          "public: __cdecl std::tuple<>::tuple<>(class std::tuple<> const &)");
+    check("??1?$U@$$BY0A@D@@QEAA@XZ", XXDEMANGLE_MODE_AUTO,
+          "public: __cdecl U<char [0]>::~U<char [0]>(void)");
+    check("??$f@$$V@@YAXXZ", XXDEMANGLE_MODE_MSVC, "void __cdecl f<>(void)");
+    check("??$f@H$$VD@@YAXXZ", XXDEMANGLE_MODE_MSVC, "void __cdecl f<int, char>(void)");
+    check("??$f@H$$$VD@@YAXXZ", XXDEMANGLE_MODE_MSVC, "void __cdecl f<int, char>(void)");
+    check("??$f@H$SD@@YAXXZ", XXDEMANGLE_MODE_MSVC, "void __cdecl f<int, char>(void)");
+    check("??$f@H$$ZD@@YAXXZ", XXDEMANGLE_MODE_MSVC, "void __cdecl f<int, char>(void)");
+    check("??$f@$$BY1A@2D@@YAXXZ", XXDEMANGLE_MODE_MSVC, "void __cdecl f<char [0][3]>(void)");
+    check("??$f@$$BY02H@@YAXXZ", XXDEMANGLE_MODE_MSVC, "void __cdecl f<int [3]>(void)");
+    raw("??$f@$$V", XXDEMANGLE_MODE_MSVC);
+    raw("??$f@$$B@@YAXXZ", XXDEMANGLE_MODE_MSVC);
+    raw("??$f@$$BY0A@@@YAXXZ", XXDEMANGLE_MODE_MSVC);
+    raw("??$f@$$BYA@D@@YAXXZ", XXDEMANGLE_MODE_MSVC);
     check("??0?$Box@H@@QAE@XZ", XXDEMANGLE_MODE_MSVC32, "public: __thiscall Box<int>::Box(void)");
     check("?f@@YAXP6AHH@Z@Z", XXDEMANGLE_MODE_MSVC, "void __cdecl f(int (__cdecl *)(int))");
     /* C++17 function types: clang++ --target=x86_64-pc-windows-msvc. */
@@ -86,6 +116,43 @@ int main(void) {
     check("??_8class1@@7B@", XXDEMANGLE_MODE_MSVC, "const class1::`vbtable'");
     check("??_R0?AVThing@@@8", XXDEMANGLE_MODE_MSVC,
           "class Thing `RTTI Type Descriptor'");
+    check("??__Ecin@std@@YAXXZ", XXDEMANGLE_MODE_AUTO,
+          "void __cdecl std::`dynamic initializer for 'cin''(void)");
+    check("??__Fcin@std@@YAXXZ", XXDEMANGLE_MODE_AUTO,
+          "void __cdecl std::`dynamic atexit destructor for 'cin''(void)");
+    check("??_R1A@?0A@EA@bad_cast@std@@8", XXDEMANGLE_MODE_AUTO,
+          "std::bad_cast::`RTTI Base Class Descriptor at (0,-1,0,64)'");
+    check("??_R2bad_cast@std@@8", XXDEMANGLE_MODE_AUTO,
+          "std::bad_cast::`RTTI Base Class Array'");
+    check("??_R3bad_cast@std@@8", XXDEMANGLE_MODE_AUTO,
+          "std::bad_cast::`RTTI Class Hierarchy Descriptor'");
+    check("??_R4bad_cast@std@@6B@", XXDEMANGLE_MODE_AUTO,
+          "const std::bad_cast::`RTTI Complete Object Locator'");
+    check("??_FA@@QEAAXXZ", XXDEMANGLE_MODE_AUTO,
+          "public: void __cdecl A::`default constructor closure'(void)");
+    check("??_DA@@QEAAXXZ", XXDEMANGLE_MODE_AUTO,
+          "public: void __cdecl A::`vbase destructor'(void)");
+    check("??__Ex@@YAXXZ", XXDEMANGLE_MODE_MSVC,
+          "void __cdecl `dynamic initializer for 'x''(void)");
+    check("??__E?a@A@ns@@2UWidget@2@A@@YAXXZ", XXDEMANGLE_MODE_MSVC,
+          "void __cdecl `dynamic initializer for 'public: static struct ns::Widget ns::A::a''(void)");
+    check("??__F?a@A@ns@@2UWidget@2@A@@YAXXZ", XXDEMANGLE_MODE_MSVC,
+          "void __cdecl `dynamic atexit destructor for 'public: static struct ns::Widget ns::A::a''(void)");
+    check("??_R1C@?2A@BA@Thing@@8", XXDEMANGLE_MODE_MSVC,
+          "Thing::`RTTI Base Class Descriptor at (2,-3,0,16)'");
+    check("??_R1A@PPPPPPPP@A@EA@Thing@@8", XXDEMANGLE_MODE_MSVC,
+          "Thing::`RTTI Base Class Descriptor at (0,-1,0,64)'");
+    check("??_R4C@@6BBase@@@", XXDEMANGLE_MODE_MSVC,
+          "const C::`RTTI Complete Object Locator'{for `Base'}");
+    check("??_OA@@QEAAXXZ", XXDEMANGLE_MODE_MSVC, "public: void __cdecl A::`copy constructor closure'(void)");
+    check("??_TA@@QEAAXXZ", XXDEMANGLE_MODE_MSVC, "public: void __cdecl A::`local vftable constructor closure'(void)");
+    raw("??__E@@YAXXZ", XXDEMANGLE_MODE_MSVC);
+    raw("??__F?x@@3HA@YAXXZ", XXDEMANGLE_MODE_MSVC);
+    raw("??_R1A@?0A@Thing@@8", XXDEMANGLE_MODE_MSVC);
+    raw("??_R1BAAAAAAAA@?0A@EA@Thing@@8", XXDEMANGLE_MODE_MSVC);
+    raw("??_R2Thing@@", XXDEMANGLE_MODE_MSVC);
+    raw("??_R3Thing@@8x", XXDEMANGLE_MODE_MSVC);
+    raw("??_R4Thing@@6", XXDEMANGLE_MODE_MSVC);
     check("?__abi_Release@?QObject@Platform@@__CFEWiFiWCNComboActivationFactory@View@NetworkUX@@W7E$AAAKXZ",
           XXDEMANGLE_MODE_MSVC,
           "[thunk]:public: virtual unsigned long __cdecl NetworkUX::View::"

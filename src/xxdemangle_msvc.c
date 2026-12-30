@@ -4,6 +4,8 @@
  * Unsupported intrinsic encodings deliberately fail as a whole. */
 #include "xxdemangle_internal.h"
 
+enum { MS_CTOR = 1, MS_DTOR, MS_CONVERSION, MS_CALL_OPERATOR };
+
 typedef struct ms_type {
     char *base;
     char *decl;
@@ -224,7 +226,7 @@ static char *ms_local_component(ms_state *s)
     return xxd_take(&result);
 }
 
-static char *ms_component(ms_state *s)
+static char *ms_component(ms_state *s, int *extended_template)
 {
     const char *start;
     char *name = NULL;
@@ -259,8 +261,8 @@ static char *ms_component(ms_state *s)
         if (local.p < local.end && *local.p == '?') {
             int operator_special = 0;
             const char *operator_name = ms_operator(&local, &operator_special);
-            if (operator_name && !operator_special) name = xxd_strdup(operator_name);
-        } else name = ms_component(&local);
+            if (operator_name && (!operator_special || operator_special == MS_CALL_OPERATOR)) name = xxd_strdup(operator_name);
+        } else name = ms_component(&local, NULL);
         if (!name) {
             ms_clear(&local);
             return NULL;
@@ -270,6 +272,11 @@ static char *ms_component(ms_state *s)
         xxd_char(&b, '<');
         while (local.p < local.end && *local.p != '@') {
             char *arg = NULL;
+            /* Empty packs and pack delimiters occupy no argument slot. */
+            if (ms_prefix(&local, "$$V") || ms_prefix(&local, "$$$V") || ms_prefix(&local, "$$Z") || ms_prefix(&local, "$S")) {
+                if (extended_template) *extended_template = 1;
+                continue;
+            }
             if (ms_prefix(&local, "$0") || ms_prefix(&local, "$H")) {
                 uint64_t n;
                 int negative;
@@ -346,7 +353,11 @@ static char *ms_component(ms_state *s)
                          (unsigned long long)second, third_negative ? "-" : "", (unsigned long long)third);
                 arg = xxd_strdup(text);
             } else {
-                ms_type t = ms_parse_type(&local);
+                ms_type t;
+                /* $$B introduces a type that must not decay, e.g. Y0A@D
+                 * for char[] with an unknown first dimension. */
+                if (ms_prefix(&local, "$$B") && extended_template) *extended_template = 1;
+                t = ms_parse_type(&local);
                 arg = ms_render(&t, "");
                 ms_free_type(&t);
             }
@@ -370,7 +381,7 @@ static char *ms_component(ms_state *s)
         name = xxd_take(&b);
     } else if (ms_prefix(s, "?A0x")) {
         start = s->p;
-        while (s->p < s->end && ((xxd_digit(*s->p)) || (*s->p >= 'a' && *s->p <= 'f'))) ++s->p;
+        while (s->p < s->end && (xxd_digit(*s->p) || (*s->p >= 'a' && *s->p <= 'f') || (*s->p >= 'A' && *s->p <= 'F'))) ++s->p;
         if (s->p == start || !ms_accept(s, '@')) return NULL;
         name = xxd_strdup("`anonymous namespace'");
     } else if (ms_starts_local_scope(s)) {
@@ -411,16 +422,41 @@ static const char *ms_operator(ms_state *s, int *special)
         if (c >= '0' && c <= '6') return ext[c - '0'];
         if (c == 'U') return "operator new[]";
         if (c == 'V') return "operator delete[]";
-        if (c == 'G') return "`scalar deleting destructor'";
+        if (c == 'D') return "`vbase destructor'";
         if (c == 'E') return "`vector deleting destructor'";
+        if (c == 'F') return "`default constructor closure'";
+        if (c == 'G') return "`scalar deleting destructor'";
+        if (c == 'O') return "`copy constructor closure'";
+        if (c == 'T') return "`local vftable constructor closure'";
         return NULL;
     }
-    if (c == '0') *special = 1;
-    if (c == '1') *special = 2;
-    if (c == 'B') *special = 3;
+    if (c == '0') *special = MS_CTOR;
+    if (c == '1') *special = MS_DTOR;
+    if (c == 'B') *special = MS_CONVERSION;
+    if (c == 'R') *special = MS_CALL_OPERATOR;
     if (xxd_digit(c)) return ops[c - '0'];
     if (c >= 'A' && c <= 'Z') return ops[c - 'A' + 10];
     return NULL;
+}
+/* A namespace-qualified variable supplies its leaf here and its scopes
+ * to ms_scoped. A static member can embed its complete data symbol. */
+static char *ms_dynamic(ms_state *s, int initializer)
+{
+    char *variable;
+    xxd_buffer b = {0};
+    if (s->p < s->end && *s->p == '?' && !xxd_starts(s->p, "?$")) {
+        variable = ms_parse_symbol(s, 0);
+        if (!ms_accept(s, '@')) {
+            free(variable);
+            return NULL;
+        }
+    } else variable = ms_component(s, NULL);
+    if (!variable) return NULL;
+    xxd_append(&b, initializer ? "`dynamic initializer for '" : "`dynamic atexit destructor for '");
+    xxd_append(&b, variable);
+    xxd_append(&b, "''");
+    free(variable);
+    return xxd_take(&b);
 }
 static char *ms_scoped(ms_state *s, int *special)
 {
@@ -428,6 +464,7 @@ static char *ms_scoped(ms_state *s, int *special)
     unsigned count = 0, i;
     unsigned leaf_name_count = s->name_count;
     unsigned leaf_spelled_name_count = s->spelled_name_count;
+    int extended_owner = 0;
     int leaf_function_template = special && xxd_starts(s->p, "?$");
     xxd_buffer b = {0};
     const char *op = NULL;
@@ -435,12 +472,14 @@ static char *ms_scoped(ms_state *s, int *special)
         --s->depth;
         return NULL;
     }
-    if (special && s->p < s->end && *s->p == '?' && !xxd_starts(s->p, "?$")) {
+    if (special && (ms_prefix(s, "?__E") || ms_prefix(s, "?__F"))) {
+        parts[count++] = ms_dynamic(s, s->p[-1] == 'E');
+    } else if (special && s->p < s->end && *s->p == '?' && !xxd_starts(s->p, "?$")) {
         op = ms_operator(s, special);
         if (!op) goto fail;
         parts[count++] = xxd_strdup(op);
     } else {
-        parts[count++] = ms_component(s);
+        parts[count++] = ms_component(s, NULL);
     }
     if (!parts[0]) goto fail;
     /* Function-template leaf names are parsed with an isolated template
@@ -455,16 +494,18 @@ static char *ms_scoped(ms_state *s, int *special)
     }
     while (s->p < s->end && *s->p != '@') {
         if (count >= XXD_MAX_DEPTH) goto fail;
-        parts[count] = ms_component(s);
+        parts[count] = ms_component(s, count == 1 ? &extended_owner : NULL);
         if (!parts[count++]) goto fail;
     }
     if (!ms_accept(s, '@')) goto fail;
-    if (special && (*special == 1 || *special == 2)) {
+    if (special && (*special == MS_CTOR || *special == MS_DTOR)) {
         xxd_buffer ctor = {0};
         const char *template_start;
         if (count < 2) goto fail;
-        if (*special == 2) xxd_char(&ctor, '~');
-        template_start = strchr(parts[1], '<');
+        if (*special == MS_DTOR) xxd_char(&ctor, '~');
+        /* Preserve the full owner on pack and non-decaying type arguments.
+         * Ordinary templates keep their existing shortened spelling. */
+        template_start = extended_owner ? NULL : strchr(parts[1], '<');
         xxd_append_n(&ctor, parts[1], template_start ? (size_t)(template_start - parts[1]) : strlen(parts[1]));
         free(parts[0]);
         parts[0] = xxd_take(&ctor);
@@ -787,6 +828,22 @@ fail:
     return t;
 }
 
+/* RTTI base descriptors use signed offsets. Negative values may also
+ * be written as their unsigned 32-bit representation. */
+static int ms_rtti_offsets(ms_state *s, long long offsets[4])
+{
+    unsigned i;
+    for (i = 0; i < 4; ++i) {
+        uint64_t value;
+        int negative;
+        if (!ms_number(s, &value, &negative) || value > UINT32_MAX) return 0;
+        offsets[i] = negative ? -(long long)value : (long long)value;
+        if (offsets[i] > INT32_MAX) offsets[i] -= (long long)UINT32_MAX + 1;
+        if (offsets[i] < INT32_MIN) return 0;
+    }
+    return 1;
+}
+
 static char *ms_parse_symbol(ms_state *s, int require_end)
 {
     const char *symbol = s->p;
@@ -838,10 +895,25 @@ static char *ms_parse_symbol(ms_state *s, int require_end)
     }
     if (*symbol != '?') return NULL;
     s->p = symbol + 1;
-    if (s->end - s->p >= 3 && s->p[0] == '?' && s->p[1] == '_' && (s->p[2] == '7' || s->p[2] == '8')) {
-        char table = s->p[2];
+    if (ms_prefix(s, "?_R1") || ms_prefix(s, "?_R2") || ms_prefix(s, "?_R3")) {
+        char record = s->p[-1];
+        char descriptor[128];
+        if (record == '1') {
+            long long offsets[4];
+            if (!ms_rtti_offsets(s, offsets)) goto done;
+            snprintf(descriptor, sizeof(descriptor), "::`RTTI Base Class Descriptor at (%lld,%lld,%lld,%lld)'",
+                     offsets[0], offsets[1], offsets[2], offsets[3]);
+        }
+        name = ms_scoped(s, NULL);
+        if (!name || !ms_accept(s, '8')) goto done;
+        xxd_append(&out, name);
+        if (record == '1') xxd_append(&out, descriptor);
+        else xxd_append(&out, record == '2' ? "::`RTTI Base Class Array'" : "::`RTTI Class Hierarchy Descriptor'");
+        goto finish;
+    }
+    if (ms_prefix(s, "?_7") || ms_prefix(s, "?_8") || ms_prefix(s, "?_R4")) {
+        char table = s->p[-1];
         char *target = NULL, *secondary_target = NULL;
-        s->p += 3;
         name = ms_scoped(s, NULL);
         if (!name || s->p == s->end || (*s->p != '6' && *s->p != '7')) goto done;
         ++s->p;
@@ -861,7 +933,8 @@ static char *ms_parse_symbol(ms_state *s, int require_end)
         }
         if (qual) xxd_append(&out, qual == 1 ? "const " : qual == 2 ? "volatile " : "const volatile ");
         xxd_append(&out, name);
-        xxd_append(&out, table == '7' ? "::`vftable'" : "::`vbtable'");
+        if (table == '4') xxd_append(&out, "::`RTTI Complete Object Locator'");
+        else xxd_append(&out, table == '7' ? "::`vftable'" : "::`vbtable'");
         if (target) {
             xxd_append(&out, "{for `");
             xxd_append(&out, target);
@@ -969,7 +1042,10 @@ static char *ms_parse_symbol(ms_state *s, int require_end)
         }
         call = ms_call(s);
         if (!call) goto done;
-        if (special == 1 || special == 2) {
+        /* A lambda call operator can have an omitted result type (@)
+         * or a regular encoded result. */
+        if (special == MS_CTOR || special == MS_DTOR ||
+            (special == MS_CALL_OPERATOR && member && s->p < s->end && *s->p == '@')) {
             if (!ms_accept(s, '@')) goto done;
             type.base = xxd_strdup("");
             type.decl = xxd_strdup("#");
@@ -979,7 +1055,7 @@ static char *ms_parse_symbol(ms_state *s, int require_end)
         }
         params = ms_params(s);
         if (!params || !ms_accept(s, 'Z')) goto done;
-        if (special == 3) {
+        if (special == MS_CONVERSION) {
             char *target = ms_render(&type, "");
             if (!target) goto done;
             {
